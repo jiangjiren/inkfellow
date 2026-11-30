@@ -152,22 +152,49 @@ test("a background next-turn start consumes the queue and invalidates history wi
   assert.deepEqual(rendered, []);
 });
 
-test("creating a new conversation preserves the original conversation's queue and unacknowledged request", async () => {
-  const { c, event } = fixture();
+test("new conversation focuses the composer without blocking the first send or resetting the original turn", async () => {
+  const { c, event, sent } = fixture();
+  const focused = [];
+  let generated = 0;
   event("pending-a", "a");
+  c.sessionsRunning.add("a");
   c.pendingRequestDraft = { userMessageId: "run-a" };
   Object.assign(c, {
-    promptEl: { value: "", focus() {} }, genId: () => "new",
+    promptEl: { value: "", focus() { focused.push(c.currentConvId); } },
+    genId: () => "new-" + ++generated,
+    sendBtn: { dataset: {}, setAttribute() {} },
+    sessionsAwaiting: new Set(), sessionUnread: new Set(), _historyCache: null,
+    isPinnedOrWorkerConversation: () => false,
+    captureComposerDraft: () => ({ text: c.promptEl.value }),
+    resetLandingConvId: null, DIRECT_CHAT_PLACEHOLDER: "Direct chat",
     resetAssistantState() {}, setGenerating(value) { c.isGenerating = value; }, removeTyping() {},
     clearMentionNotes() {}, adjustPromptHeight() {}, updateBackgroundActivity() {}, rememberConvModelPrefs() {},
-    renderSessionTabs() {}, renderSessionSwitcher() {}, sendResetRequest() {},
+    renderSessionTabs() {}, renderSessionSwitcher() {},
   });
-  await c.startNewConversation();
-  assert.equal(c.currentConvId, "new");
+  vm.runInContext(["isBlankConversation", "hasComposerDraft", "sendResetRequest", "markResetLanding",
+    "syncComposerAction", "composerAction", "stopActionState"].map(source).join("\n"), c);
+
+  await c.startNewConversation({ focus: true });
+  assert.equal(c.currentConvId, "new-1");
   assert.equal(c.steeringQueue.length, 0);
   assert.equal(c.pendingRequestDraft, null);
+  assert.equal(c.sessionsRunning.has("a"), true);
   assert.equal(c.conversationDeliveryState("a").queue[0].id, "pending-a");
   assert.equal(c.conversationDeliveryState("a").pendingDraft.userMessageId, "run-a");
+  assert.equal(c.conversationDeliveryState("new-1").resetPending, false);
+  assert.equal(sent.some(command => command.reset), false);
+  assert.equal(c.promptEl.placeholder, c.DIRECT_CHAT_PLACEHOLDER);
+  assert.deepEqual(focused, ["new-1"]);
+
+  c.promptEl.value = "First message";
+  c.syncComposerAction();
+  assert.equal(c.sendBtn.disabled, false);
+
+  c.promptEl.value = "";
+  await c.startNewConversation({ focus: true });
+  assert.equal(c.currentConvId, "new-1");
+  assert.equal(generated, 1);
+  assert.deepEqual(focused, ["new-1", "new-1"]);
 });
 
 test("background retry callbacks cannot resend a request from the conversation opened afterward", async () => {

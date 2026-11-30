@@ -1257,7 +1257,6 @@ html, body {
   gap: 4px;
   flex: 1;
   min-width: 0;
-  overflow: hidden;
 }
 
 /* 面板窄到这个程度时，标签栏放不下了——实测 400px 宽时三个标签需要 462px 轨道，
@@ -1423,7 +1422,6 @@ html, body {
 
 /* ── 溢出切换菜单 ── */
 .session-switcher {
-  position: relative;
   flex-shrink: 0;
 }
 .session-switcher-btn {
@@ -1466,11 +1464,10 @@ html, body {
 
 .session-switcher-menu {
   position: absolute;
-  top: calc(100% + 5px);
-  left: 0;
+  top: 100%;
+  right: 8px;
   z-index: 60;
-  min-width: 240px;
-  max-width: min(340px, calc(100vw - 24px));
+  width: min(340px, calc(100% - 16px));
   max-height: 60vh;
   overflow-y: auto;
   padding: 4px;
@@ -1768,6 +1765,7 @@ details[open]:not(.thinking-active) .thinking-chevron { transform: rotate(90deg)
 
 /* ── Chat header ── */
 #chat-header {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -3793,7 +3791,7 @@ details[open]:not(.thinking-active) .thinking-chevron { transform: rotate(90deg)
       </button>
       <div id="session-switcher" class="session-switcher">
         <button id="btn-session-switcher" class="session-switcher-btn" type="button"
-          aria-expanded="false" aria-haspopup="menu" title="所有活跃对话与历史 (⌘J / Ctrl+Tab)">
+          aria-expanded="false" aria-haspopup="menu" aria-controls="session-switcher-menu" aria-label="切换直聊" title="所有活跃对话与历史 (⌘J / Ctrl+Tab)">
           <span id="session-switcher-count" class="session-switcher-count" hidden></span>
           <svg class="session-switcher-chevron" viewBox="0 0 24 24" width="11" height="11" fill="none"
             stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -4227,6 +4225,7 @@ globalThis.InkfellowCompletion = new InkfellowTurnCompletionTracker((completion)
 });
 const messagesEl  = document.getElementById("messages");
 const promptEl    = document.getElementById("prompt");
+const DIRECT_CHAT_PLACEHOLDER = "输入消息，开始直聊…";
 const sendBtn     = document.getElementById("send");
 const steeringTrayEl = document.getElementById("steering-tray");
 const steeringListEl = document.getElementById("steering-list");
@@ -6032,6 +6031,7 @@ function notifyOverlayState() {
 }
 
 function openAuthDialog() {
+  closeSwitcher();
   closeHeaderPickers();
   closeHistoryPanel();
   authDialog.classList.add("open");
@@ -6843,6 +6843,7 @@ window.addEventListener("message", (e) => {
     promptEl.focus();
   }
   if (e.data?.type === "close-overlays") {
+    closeSwitcher();
     closeAuthDialog();
     closeHistoryPanel();
     closeTicketStage({ restoreFocus: false });
@@ -13064,12 +13065,11 @@ document.getElementById("session-tabs-track")?.addEventListener("click", async (
 });
 
 document.getElementById("btn-tab-new")?.addEventListener("click", () => {
-  void startNewConversation();
+  void startNewConversation({ focus: true });
 });
 
 document.getElementById("session-switcher-menu")?.addEventListener("click", async (e) => {
   if (e.target.closest?.("[data-open-history]")) {
-    closeSwitcher();
     await openHistoryPanel();
     return;
   }
@@ -13128,7 +13128,7 @@ document.addEventListener("keydown", (e) => {
      按了没反应，只能去点那个 ＋。 */
   if (mod && !e.shiftKey && !e.altKey && (e.key === "n" || e.key === "N")) {
     e.preventDefault();
-    void startNewConversation();
+    void startNewConversation({ focus: true });
     return;
   }
 
@@ -13415,12 +13415,13 @@ function finishConversationSwitch(conv, { rebuilt = true } = {}) {
   updateBackgroundActivity();
 }
 
-async function startNewConversation() {
+async function startNewConversation({ focus = false } = {}) {
   conversationSwitchVersion++;
+  closeSwitcher();
   /* 已经站在一个还没说过话的空对话里，再点「新建」只会在标签栏排出
      一串一模一样的空壳。直接把光标送回输入框就是用户真正想要的。 */
   if (isBlankConversation(currentConvId)) {
-    promptEl?.focus();
+    if (focus) promptEl.focus({ preventScroll: true });
     return;
   }
 
@@ -13463,11 +13464,13 @@ async function startNewConversation() {
   renderSessionTabs();
   renderSessionSwitcher();
   if (typeof syncStrategistChrome === "function") syncStrategistChrome();
-  resetRequested = true;
-  sendResetRequest();
+  promptEl.placeholder = DIRECT_CHAT_PLACEHOLDER;
+  // 新直聊的首条消息会按新 ID 建立会话，无需先等一次重置确认。
+  if (focus) promptEl.focus({ preventScroll: true });
 }
 
 async function openHistoryPanel() {
+  closeSwitcher();
   // 立即打开面板（无延迟）
   historyDropdown.classList.add("open");
   historyBackdrop.classList.add("open");
@@ -13735,7 +13738,9 @@ document.getElementById("btn-history")?.addEventListener("click", (e) => {
   if (historyDropdown.classList.contains("open")) closeHistoryPanel();
   else openHistoryPanel();
 });
-document.getElementById("btn-new")?.addEventListener("click", startNewConversation);
+document.getElementById("btn-new")?.addEventListener("click", () => {
+  void startNewConversation({ focus: true });
+});
 document.getElementById("history-close")?.addEventListener("click", closeHistoryPanel);
 historyBackdrop?.addEventListener("click", closeHistoryPanel);
 
@@ -14893,7 +14898,7 @@ syncStrategistChrome();
     "试试输入：把这几件事拆开同时推进…"
   ];
   const normalPlaceholders = [
-    "Message inkfellow...",
+    DIRECT_CHAT_PLACEHOLDER,
     "试试输入：帮我修改这份文件...",
     "试试输入：根据这些资料写一篇文章...",
     "试试输入：帮我梳理一下当前的知识库..."

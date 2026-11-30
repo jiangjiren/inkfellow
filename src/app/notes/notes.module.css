@@ -3582,7 +3582,7 @@
     border-left: 0;
     border-top: 1px solid var(--notes-border);
     border-radius: 16px 16px 0 0;
-    /* 拖拽把手改为浮层后 iframe 直达顶部，裁掉方角以跟随圆角 */
+    /* 裁切面板内容以保留顶部圆角 */
     overflow: hidden;
     box-shadow: 0 -18px 48px rgba(0, 0, 0, 0.15);
     transform: translateY(104%);
@@ -4130,26 +4130,20 @@
   display: none;
 }
 
-/* iframe 内的设置/历史面板在移动端满铺整个 iframe，它们的返回按钮落在顶栏左侧，
-   正好被这块透明热区盖住（轻点会被当成收起 sheet）。子面板打开时让开。 */
+/* 子面板打开时隐藏把手，保留它占的位置，避免 iframe 内的返回按钮跳动。 */
 .mobileSheetHandleHidden {
   opacity: 0;
   pointer-events: none;
 }
 
 @media (max-width: 900px), (orientation: portrait) {
-  /* 不占布局高度：浮在 iframe 顶栏（44px，按钮居右）上的透明热区，
-     覆盖除右侧按钮区外的整行——顶栏任意位置轻点收起、按住下滑关闭；
-     视觉上只保留屏幕居中的小横条 */
+  /* 给把手留独立的触摸区域，避免拦截 iframe 顶栏按钮。 */
   .mobileSheetHandle {
-    display: block;
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: calc(100% - 116px);
-    height: 44px;
-    z-index: 2;
-    background: transparent;
+    display: grid;
+    place-items: center;
+    flex: 0 0 24px;
+    width: 100%;
+    background: var(--notes-bg-app);
     border: none;
     padding: 0;
     cursor: pointer;
@@ -4159,10 +4153,6 @@
 
   .mobileSheetHandlePill {
     display: block;
-    position: absolute;
-    top: 50%;
-    left: 50vw;
-    transform: translate(-50%, -50%);
     width: 36px;
     height: 4px;
     border-radius: 2px;

@@ -1,9 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import type { Element, Root } from "hast";
 import type { RootContent as MdastContent } from "mdast";
-import remarkGfm from "remark-gfm";
-import remarkParse from "remark-parse";
-import { unified } from "unified";
+import { parseNoteMarkdown } from "@/lib/noteMarkdown";
 
 /* ── Reading anchor：进出编辑时保持阅读位置（移植自 desktop-lite） ─────────
    预览和源码的排版高度对不上：标题字号、段距不同，一张图在预览里几百像素、在源码里只占一行，
@@ -288,7 +286,6 @@ function hastBlockKind(el: Element): BlockKind {
 /**
  * rehype 插件：给顶层块标上源码行区间（首尾行都含，0 起算）。
  * lineOffset 是这一段 markdown 在原笔记里的起始行（属性区、嵌入笔记拆段都会让它往后挪）。
- * 代码块另把属性抄到 <code> 上，因为 pre 组件自己不出元素，由 CodeBlock / Mermaid 接住。
  */
 export function rehypeSourceLines(options: { lineOffset?: number } = {}) {
   const lineOffset = options.lineOffset ?? 0;
@@ -301,11 +298,6 @@ export function rehypeSourceLines(options: { lineOffset?: number } = {}) {
         dataSourceKind: hastBlockKind(child),
       };
       child.properties = { ...child.properties, ...attrs };
-      if (child.tagName === "pre") {
-        for (const code of child.children) {
-          if (code.type === "element" && code.tagName === "code") code.properties = { ...code.properties, ...attrs };
-        }
-      }
     }
   };
 }
@@ -558,14 +550,12 @@ const MDAST_BLOCK_KIND: Partial<Record<MdastContent["type"], BlockKind>> = {
   code: "code", table: "table", thematicBreak: "none", html: "none",
 };
 
-const markdownParser = unified().use(remarkParse).use(remarkGfm);
-
 /* 编辑器这边没有渲染好的块，按预览同样的解析把源码切块（属性区、代码块、表格……） */
 function editorSourceBlocks(content: string) {
   const bodyStartLine = frontMatterBodyStartLine(content);
   const body = bodyStartLine > 0 ? splitSourceLines(content).slice(bodyStartLine).join("\n") : content;
   const blocks: SourceBlock[] = bodyStartLine > 0 ? [{ start: 0, end: bodyStartLine - 1, kind: "none" }] : [];
-  for (const node of markdownParser.parse(body).children) {
+  for (const node of parseNoteMarkdown(body).children) {
     const kind = MDAST_BLOCK_KIND[node.type];
     if (!kind || !node.position) continue;
     let nodeKind = kind;

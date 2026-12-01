@@ -1,12 +1,14 @@
 "use client";
 
 /* eslint-disable @next/next/no-img-element */
-import type { ComponentPropsWithoutRef, MouseEvent, ReactNode } from "react";
-import { useEffect, useId, useMemo, useState } from "react";
-import ReactMarkdown, { type Components } from "react-markdown";
+import type { Nodes } from "mdast";
+import type { MouseEvent, ReactNode } from "react";
+import { isValidElement, useEffect, useId, useMemo, useState } from "react";
+import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
-import { slugifyHeading } from "@/lib/noteToc";
+import { parseNoteMarkdown, substituteLatexMath } from "@/lib/noteMarkdown";
+import { markdownHeadingText, slugifyHeading } from "@/lib/noteToc";
 import { splitObsidianTarget, WIKI_IMAGE_EXT_RE } from "@/lib/obsidianTargets";
 import { partLineOffset, rehypeSourceLines, sourceLineProps } from "./readingAnchor";
 import styles from "./notes.module.css";
@@ -144,11 +146,6 @@ type NotesMarkdownProps = {
   trackSourceLines?: boolean;
 };
 
-type MarkdownCodeProps = ComponentPropsWithoutRef<"code"> & {
-  inline?: boolean;
-  node?: { properties?: Record<string, unknown> };
-};
-
 const decodeLoose = (value: string) => {
   try {
     return decodeURIComponent(value);
@@ -156,6 +153,9 @@ const decodeLoose = (value: string) => {
     return value;
   }
 };
+
+const blockAnchorHref = /^inkfellow-block:([A-Za-z0-9-]+)$/;
+const createNoteHref = /^inkfellow-create:(.+)$/;
 
 const normalizeIndexKey = (value: string) =>
   decodeLoose(value)
@@ -187,18 +187,6 @@ const joinPath = (basePath: string, target: string) => {
   }
 
   return cleanParts.join("/");
-};
-
-const textFromChildren = (children: ReactNode): string => {
-  if (typeof children === "string" || typeof children === "number") {
-    return String(children);
-  }
-
-  if (Array.isArray(children)) {
-    return children.map(textFromChildren).join("");
-  }
-
-  return "";
 };
 
 const escapeMarkdownLabel = (value: string) => value.replace(/([\\[\]])/g, "\\$1");
@@ -311,27 +299,6 @@ const getImageDownloadFilename = (src: string, fallback = "image.png") => {
   }
 };
 
-const LATEX_SYMBOLS: Record<string, string> = {
-  rightarrow: "→", Rightarrow: "⇒", leftarrow: "←", Leftarrow: "⇐",
-  leftrightarrow: "↔", Leftrightarrow: "⇔", uparrow: "↑", downarrow: "↓",
-  to: "→", gets: "←", implies: "⟹", iff: "⟺",
-  times: "×", div: "÷", pm: "±", cdot: "·", ldots: "…", cdots: "⋯",
-  infty: "∞", partial: "∂", nabla: "∇", sqrt: "√",
-  alpha: "α", beta: "β", gamma: "γ", delta: "δ", epsilon: "ε",
-  theta: "θ", lambda: "λ", mu: "μ", pi: "π", sigma: "σ", tau: "τ",
-  phi: "φ", omega: "ω", Delta: "Δ", Sigma: "Σ", Omega: "Ω",
-  leq: "≤", geq: "≥", neq: "≠", approx: "≈", equiv: "≡",
-  in: "∈", notin: "∉", subset: "⊂", cup: "∪", cap: "∩",
-  forall: "∀", exists: "∃",
-};
-
-const substituteLatexMath = (text: string) =>
-  text.replace(/\$([^$\n]+?)\$/g, (match, inner: string) => {
-    const trimmed = inner.trim();
-    const replaced = trimmed.replace(/\\([A-Za-z]+)/g, (_, cmd: string) => LATEX_SYMBOLS[cmd] ?? `\\${cmd}`);
-    return replaced.includes("\\") ? match : replaced;
-  });
-
 const WIKI_ATTACHMENT_EXT_RE = /\.(mp4|webm|mov|m4v|mp3|wav|ogg|flac|pdf)$/i;
 const EMBED_MARKER_RE = /@@INKFELLOW_NOTE_EMBED_(\d+)@@/g;
 
@@ -345,25 +312,29 @@ type RenderPart =
   | { type: "markdown"; value: string; lineOffset: number }
   | { type: "embed"; embed: NoteEmbed };
 
-const transformOutsideInlineCode = (
+const transformOutsideCode = (
   content: string,
-  transform: (plainText: string) => string,
+  transform: (plainText: string, start: number, end: number) => string,
 ) => {
-  const openerPattern = /`+/g;
   let cursor = 0;
   let output = "";
-  let opener: RegExpExecArray | null;
 
-  while ((opener = openerPattern.exec(content)) !== null) {
-    const closeIndex = content.indexOf(opener[0], opener.index + opener[0].length);
-    if (closeIndex === -1 || content.slice(opener.index, closeIndex).includes("\n")) break;
-    output += transform(content.slice(cursor, opener.index));
-    output += content.slice(opener.index, closeIndex + opener[0].length);
-    cursor = closeIndex + opener[0].length;
-    openerPattern.lastIndex = cursor;
-  }
+  const visit = (node: Nodes) => {
+    if (node.type === "code" || node.type === "inlineCode") {
+      const start = node.position?.start.offset;
+      const end = node.position?.end.offset;
+      if (start !== undefined && end !== undefined) {
+        output += transform(content.slice(cursor, start), cursor, start);
+        output += content.slice(start, end);
+        cursor = end;
+      }
+    } else if ("children" in node) {
+      node.children.forEach(visit);
+    }
+  };
 
-  return output + transform(content.slice(cursor));
+  visit(parseNoteMarkdown(content));
+  return output + transform(content.slice(cursor), cursor, content.length);
 };
 
 const transformObsidianSyntax = (
@@ -374,71 +345,66 @@ const transformObsidianSyntax = (
   allowInternalNoteLinks: boolean,
 ): RenderPart[] => {
   const embeds: NoteEmbed[] = [];
-  const fencedBlockPattern = /(```[\s\S]*?```|~~~[\s\S]*?~~~)/g;
-  const transformed = markdown
-    .split(fencedBlockPattern)
-    .map((part, index) => {
-      if (index % 2 === 1) {
-        return part;
-      }
+  if (!/\[\[|\^|\$/.test(markdown)) {
+    return [{ type: "markdown", value: markdown, lineOffset: 0 }];
+  }
+  const transformed = transformOutsideCode(markdown, (plainText, start, end) => {
+    const withBlockIds = plainText.replace(
+      /(^|[ \t]+)\^([A-Za-z0-9-]+)[ \t]*(?=\r?$)/gm,
+      (match, prefix: string, blockId: string, offset: number) => {
+        // A slice may start or end at an inline code span, in the middle of a line.
+        if ((!prefix && offset === 0 && start > 0) ||
+            (offset + match.length === plainText.length && end < markdown.length)) return match;
+        return `${prefix}[\u200B](inkfellow-block:${blockId})`;
+      },
+    );
 
-      return transformOutsideInlineCode(part, (plainText) => {
-        const withStandaloneBlockIds = plainText.replace(
-          /(^|\n)[ \t]*\^([A-Za-z0-9-]+)[ \t]*(?=\r?\n|$)/g,
-          (_match, prefix: string, blockId: string) =>
-            `${prefix}[\u200B](inkfellow-block:${encodeURIComponent(blockId)})`,
-        );
-        const withBlockIds = withStandaloneBlockIds.replace(
-          /(^|\n)([^\n]*?\S)[ \t]+\^([A-Za-z0-9-]+)[ \t]*(?=\r?\n|$)/g,
-          (_match, prefix: string, line: string, blockId: string) =>
-            `${prefix}${line} [\u200B](inkfellow-block:${encodeURIComponent(blockId)})`,
-        );
+    return substituteLatexMath(withBlockIds)
+      .replace(/!\[\[([^\]]+)\]\]/g, (_match, rawTarget: string) => {
+        const { target, fragment, alias } = splitObsidianTarget(rawTarget);
+        const label = escapeMarkdownLabel(alias || fragment || target);
+        if (WIKI_IMAGE_EXT_RE.test(target)) {
+          return `![${label}](${assetHrefFactory(target, currentPath)})`;
+        }
 
-        return substituteLatexMath(withBlockIds)
-          .replace(/!\[\[([^\]]+)\]\]/g, (_match, rawTarget: string) => {
-            const { target, fragment, alias } = splitObsidianTarget(rawTarget);
-            const label = escapeMarkdownLabel(alias || fragment || target);
-            if (WIKI_IMAGE_EXT_RE.test(target)) {
-              return `![${label}](${assetHrefFactory(target, currentPath)})`;
-            }
-
-            const resolvedPath = resolveNotePath(target, currentPath, noteIndex);
-            if (WIKI_ATTACHMENT_EXT_RE.test(target)) {
-              return allowInternalNoteLinks && resolvedPath
-                ? `[${label}](${makeNoteHref(resolvedPath)})`
-                : label;
-            }
-            if (resolvedPath && !/\.md$/i.test(resolvedPath)) {
-              return allowInternalNoteLinks
-                ? `[${label}](${makeNoteHref(resolvedPath)})`
-                : label;
-            }
-            if (!allowInternalNoteLinks || !resolvedPath) {
-              return allowInternalNoteLinks
-                ? `[${label}](inkfellow-create:${encodeURIComponent(target)})`
-                : label;
-            }
-            const embedIndex = embeds.push({
-              path: resolvedPath,
-              fragment,
-              label: alias || fragment || target,
-            }) - 1;
-            return `\n\n@@INKFELLOW_NOTE_EMBED_${embedIndex}@@\n\n`;
-          })
-          .replace(/\[\[([^\]]+)\]\]/g, (_match, rawTarget: string) => {
-            const { target, fragment, heading, blockId, alias } = splitObsidianTarget(rawTarget);
-            const resolvedPath = resolveNotePath(target, currentPath, noteIndex);
-            const label = escapeMarkdownLabel(alias || heading || blockId || target);
-            const href = allowInternalNoteLinks && resolvedPath
-              ? makeNoteHref(resolvedPath, fragment)
-              : allowInternalNoteLinks
-                ? `inkfellow-create:${encodeURIComponent(target)}`
-                : "#";
-            return `[${label}](${href})`;
-          });
+        const resolvedPath = resolveNotePath(target, currentPath, noteIndex);
+        if (WIKI_ATTACHMENT_EXT_RE.test(target)) {
+          return allowInternalNoteLinks && resolvedPath
+            ? `[${label}](${makeNoteHref(resolvedPath)})`
+            : label;
+        }
+        if (resolvedPath && !/\.md$/i.test(resolvedPath)) {
+          return allowInternalNoteLinks
+            ? `[${label}](${makeNoteHref(resolvedPath)})`
+            : label;
+        }
+        if (!allowInternalNoteLinks || !resolvedPath) {
+          return allowInternalNoteLinks
+            ? `[${label}](inkfellow-create:${encodeURIComponent(target)})`
+            : label;
+        }
+        const embedIndex = embeds.push({
+          path: resolvedPath,
+          fragment,
+          label: alias || fragment || target,
+        }) - 1;
+        return `\n\n@@INKFELLOW_NOTE_EMBED_${embedIndex}@@\n\n`;
+      })
+      .replace(/\[\[([^\]]+)\]\]/g, (_match, rawTarget: string) => {
+        const { target, fragment, heading, blockId, alias } = splitObsidianTarget(rawTarget);
+        const resolvedPath = resolveNotePath(target, currentPath, noteIndex);
+        const label = escapeMarkdownLabel(alias || heading || blockId || target);
+        let href = "#";
+        if (allowInternalNoteLinks) {
+          href = resolvedPath
+            ? makeNoteHref(resolvedPath, fragment)
+            : `inkfellow-create:${encodeURIComponent(target)}`;
+        } else if (!target && blockId) {
+          href = makeFragmentHash(fragment);
+        }
+        return `[${label}](${href})`;
       });
-    })
-    .join("");
+  });
 
   const parts: RenderPart[] = [];
   let lastIndex = 0;
@@ -854,10 +820,11 @@ export default function NotesMarkdown({
   const components = useMemo<Components>(
     () => ({
       a({ href, children }) {
-        if (href?.startsWith("inkfellow-block:")) {
-          const blockId = decodeURIComponent(href.slice("inkfellow-block:".length));
+        const blockId = href?.match(blockAnchorHref)?.[1];
+        if (blockId) {
           return <span id={`block-${blockId}`} className={styles.blockAnchor} aria-hidden="true" />;
         }
+        const missingNote = href?.match(createNoteHref)?.[1];
         const normalizedHref = normalizeMarkdownLink(
           href,
           currentPath,
@@ -865,10 +832,9 @@ export default function NotesMarkdown({
           allowInternalNoteLinks,
         );
         const handleClick = (event: MouseEvent<HTMLAnchorElement>) => {
-          if (normalizedHref?.startsWith("inkfellow-create:")) {
+          if (missingNote) {
             event.preventDefault();
-            const noteName = decodeURIComponent(normalizedHref.slice("inkfellow-create:".length));
-            onCreateNote?.(noteName);
+            onCreateNote?.(decodeLoose(missingNote));
             return;
           }
 
@@ -886,7 +852,7 @@ export default function NotesMarkdown({
           onNavigate?.(file, url.hash || null);
         };
 
-        const isMissingWikiLink = normalizedHref?.startsWith("inkfellow-create:");
+        const isMissingWikiLink = Boolean(missingNote);
         const isWikiLink = normalizedHref?.startsWith("/?file=");
         return (
           <a
@@ -962,8 +928,19 @@ export default function NotesMarkdown({
           </span>
         );
       },
-      pre({ children }) {
-        return <>{children}</>;
+      pre({ children, node }) {
+        const sourceAttrs = sourceLineProps(node);
+        if (!isValidElement<{ className?: string; children?: ReactNode }>(children) || children.type !== "code") {
+          return <pre {...sourceAttrs}>{children}</pre>;
+        }
+
+        const { className, children: code } = children.props;
+        if (className?.split(/\s+/).includes("language-mermaid")) {
+          const chart = String(code).replace(/\n$/, "");
+          return <Mermaid key={chart} chart={chart} sourceAttrs={sourceAttrs} />;
+        }
+
+        return <CodeBlock className={className} sourceAttrs={sourceAttrs}>{code}</CodeBlock>;
       },
       table({ children, node }) {
         return (
@@ -972,46 +949,23 @@ export default function NotesMarkdown({
           </div>
         );
       },
-      code({ node, className, children, inline, ...props }: MarkdownCodeProps) {
-        if (inline) {
-          return (
-            <code className={className} {...props}>
-              {children}
-            </code>
-          );
-        }
-        
-        const match = /language-(\w+)/.exec(className || "");
-        const lang = match ? match[1] : "code";
-
-        if (lang === "mermaid") {
-          const chart = String(children).replace(/\n$/, "");
-          return <Mermaid key={chart} chart={chart} sourceAttrs={sourceLineProps(node)} />;
-        }
-
-        return (
-          <CodeBlock className={className} sourceAttrs={sourceLineProps(node)}>
-            {children}
-          </CodeBlock>
-        );
-      },
       h1({ children, node }) {
-        return <h1 {...sourceLineProps(node)} id={slugifyHeading(textFromChildren(children))}>{children}</h1>;
+        return <h1 {...sourceLineProps(node)} id={slugifyHeading(markdownHeadingText(node))}>{children}</h1>;
       },
       h2({ children, node }) {
-        return <h2 {...sourceLineProps(node)} id={slugifyHeading(textFromChildren(children))}>{children}</h2>;
+        return <h2 {...sourceLineProps(node)} id={slugifyHeading(markdownHeadingText(node))}>{children}</h2>;
       },
       h3({ children, node }) {
-        return <h3 {...sourceLineProps(node)} id={slugifyHeading(textFromChildren(children))}>{children}</h3>;
+        return <h3 {...sourceLineProps(node)} id={slugifyHeading(markdownHeadingText(node))}>{children}</h3>;
       },
       h4({ children, node }) {
-        return <h4 {...sourceLineProps(node)} id={slugifyHeading(textFromChildren(children))}>{children}</h4>;
+        return <h4 {...sourceLineProps(node)} id={slugifyHeading(markdownHeadingText(node))}>{children}</h4>;
       },
       h5({ children, node }) {
-        return <h5 {...sourceLineProps(node)} id={slugifyHeading(textFromChildren(children))}>{children}</h5>;
+        return <h5 {...sourceLineProps(node)} id={slugifyHeading(markdownHeadingText(node))}>{children}</h5>;
       },
       h6({ children, node }) {
-        return <h6 {...sourceLineProps(node)} id={slugifyHeading(textFromChildren(children))}>{children}</h6>;
+        return <h6 {...sourceLineProps(node)} id={slugifyHeading(markdownHeadingText(node))}>{children}</h6>;
       },
     }),
     [allowInternalNoteLinks, assetHrefFactory, currentPath, onCreateNote, onNavigate, resolvedNoteIndex],
@@ -1030,6 +984,12 @@ export default function NotesMarkdown({
       {renderedParts.map((part, index) => part.type === "markdown" ? (
         <ReactMarkdown
           key={`markdown-${index}`}
+          urlTransform={(url, key, node) => (
+            key === "href" && node.tagName === "a" &&
+            (blockAnchorHref.test(url) || (allowInternalNoteLinks && createNoteHref.test(url)))
+              ? url
+              : defaultUrlTransform(url)
+          )}
           remarkPlugins={[remarkGfm, remarkBreaks]}
           rehypePlugins={trackSourceLines ? [[rehypeSourceLines, { lineOffset: bodyStartLine + part.lineOffset }]] : undefined}
           components={components}

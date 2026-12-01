@@ -1,3 +1,6 @@
+import { parseNoteMarkdown, substituteLatexMath } from "./noteMarkdown";
+import { splitObsidianTarget } from "./obsidianTargets";
+
 export interface TocEntry {
   level: number;
   text: string;
@@ -11,30 +14,55 @@ export const slugifyHeading = (value: string) =>
     .replace(/[^\p{Letter}\p{Number}\s-]/gu, "")
     .replace(/\s+/g, "-");
 
+type HeadingNode = {
+  type: string;
+  tagName?: string;
+  value?: string;
+  alt?: string | null;
+  properties?: Record<string, unknown>;
+  children?: HeadingNode[];
+};
+
+export function markdownHeadingText(node: HeadingNode | undefined, fromMarkdownSource = false): string {
+  if (!node) return "";
+  if (node.type === "text" && fromMarkdownSource) {
+    return substituteLatexMath(node.value ?? "").replace(/!?\[\[([^\]]+)\]\]/g, (_match, rawTarget: string) => {
+      const { alias, heading, blockId, target } = splitObsidianTarget(rawTarget);
+      return alias || heading || blockId || target;
+    });
+  }
+  if (node.type === "break" || node.tagName === "br") return " ";
+  const href = node.properties?.href;
+  if (typeof href === "string" && href.startsWith("inkfellow-block:")) return "";
+  if (node.tagName === "sup" && node.children?.some((child) => child.properties?.dataFootnoteRef != null)) return "";
+  if (node.type === "image" || node.type === "imageReference") return node.alt ?? "";
+  if (node.tagName === "img") return typeof node.properties?.alt === "string" ? node.properties.alt : "";
+  return node.value ?? node.children?.map((child) => markdownHeadingText(child, fromMarkdownSource)).join("") ?? "";
+}
+
+const trailingBlockId = /[ \t]+\^[A-Za-z0-9-]+[ \t]*$/;
+
 export function extractHeadings(markdown: string): TocEntry[] {
-  const body = markdown.replace(/^---[\s\S]*?---\n*/, "").trim();
+  const firstNewline = markdown.indexOf("\n");
+  const frontMatterEnd = markdown.startsWith("---") && firstNewline >= 0
+    ? /^---[ \t]*\r?$/m.exec(markdown.slice(firstNewline + 1))
+    : null;
+  const body = frontMatterEnd
+    ? markdown.slice(firstNewline + 1 + frontMatterEnd.index + frontMatterEnd[0].length)
+    : markdown;
   const all: TocEntry[] = [];
-  const lines = body.split("\n");
-  let inCodeBlock = false;
   const seenSlugs = new Set<string>();
 
-  for (const line of lines) {
-    const trimmedLine = line.trim();
-    if (/^```/.test(trimmedLine) || /^~~~/.test(trimmedLine)) {
-      inCodeBlock = !inCodeBlock;
-      continue;
-    }
-    if (inCodeBlock) continue;
-
-    const match = trimmedLine.match(/^(#{1,6})\s+(.+)$/);
-    if (match) {
-      const level = match[1].length;
-      const text = match[2].trim();
-      const slug = slugifyHeading(text);
-      if (seenSlugs.has(slug)) continue;
-      seenSlugs.add(slug);
-      all.push({ level, text, slug });
-    }
+  for (const node of parseNoteMarkdown(body).children) {
+    if (node.type !== "heading") continue;
+    const headingSource = body.slice(node.position?.start.offset, node.position?.end.offset);
+    const headingText = markdownHeadingText(node, true);
+    const label = trailingBlockId.test(headingSource) ? headingText.replace(trailingBlockId, "") : headingText;
+    const text = label.replace(/\s+/g, " ").trim();
+    const slug = slugifyHeading(text);
+    if (!slug || seenSlugs.has(slug)) continue;
+    seenSlugs.add(slug);
+    all.push({ level: node.depth, text, slug });
   }
 
   if (all.length === 0) return [];

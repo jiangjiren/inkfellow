@@ -225,6 +225,20 @@ test("codex catalog exposes the advertised efforts and Fast support per model", 
   } finally { codex._resetCatalog(); }
 });
 
+test("codex dispatch follows the available Sol family without falling back to Astra", () => {
+  const astra = { model: "gpt-7-astra", rank: 1 };
+  const sol = { model: "gpt-7-sol", rank: 2 };
+  const luna = { model: "gpt-7-luna", rank: 3 };
+  try {
+    codex.setCatalog([astra, sol, luna]);
+    assert.equal(codex.defaultDispatchModel(), sol.model);
+    codex.setCatalog([astra, { ...sol, listed: false }, luna]);
+    assert.equal(codex.defaultDispatchModel(), luna.model);
+    codex.setCatalog([astra]);
+    assert.equal(codex.defaultDispatchModel(), null);
+  } finally { codex._resetCatalog(); }
+});
+
 test("codex catalog retains Terra and Luna when five current-generation models are listed", () => {
   codex._resetCatalog();
   try {
@@ -675,6 +689,20 @@ test("agy: Neon is the chat default and Hydrogen replaces Flash for fast request
     assert.equal(agy.effortForModel("gemini-4-neon", "xhigh"), "xhigh");
     agy.setCatalog(agy.parseModelsList(AGY_MODELS_2026_11));
     assert.equal(agy.defaultModels().sonnetModel, "gemini-4-argon");
+  } finally { agy._resetCatalog(); }
+});
+
+test("agy dispatch follows the latest Neon and skips a flagship-only catalog", () => {
+  const argon = { model: "gemini-5-argon", efforts: ["medium"] };
+  const neon = { model: "gemini-5-neon", efforts: ["medium"] };
+  const hydrogen = { model: "gemini-5-hydrogen", efforts: ["medium"] };
+  try {
+    agy.setCatalog([argon, { ...neon, model: "gemini-4-neon" }, neon, hydrogen]);
+    assert.equal(agy.defaultDispatchModel(), neon.model);
+    agy.setCatalog([argon, hydrogen]);
+    assert.equal(agy.defaultDispatchModel(), hydrogen.model);
+    agy.setCatalog([argon, { model: "gemini-pro-orchestrator-flash", efforts: ["medium"] }]);
+    assert.equal(agy.defaultDispatchModel(), null);
   } finally { agy._resetCatalog(); }
 });
 

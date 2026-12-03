@@ -22,7 +22,8 @@ const TOOL_OUTPUT_LIMIT = 20000;
 let _binaryCache;
 
 export function findBinary() {
-  if (_binaryCache !== undefined) return _binaryCache;
+  // 只缓存已找到的路径；未安装时每次重新探测，避免用户装完 agy 后必须重启才能识别
+  if (_binaryCache) return _binaryCache;
   const candidates = [];
   if (process.env.AGY_BIN) candidates.push(process.env.AGY_BIN);
   if (process.platform === "win32") {
@@ -305,7 +306,7 @@ export function menuModels() {
 }
 
 /**
- * 对话默认优先用 Neon，派发优先用旗舰，快速档优先用 Hydrogen。
+ * 对话默认优先用 Neon，快速档优先用 Hydrogen。
  */
 export function defaultModels() {
   const menu = menuModels();
@@ -315,6 +316,16 @@ export function defaultModels() {
   const flagship = menu.find(item => FLAGSHIP.test(item.model))?.model
     ?? neon ?? hydrogen ?? flash ?? menu[0].model;
   return { opusModel: flagship, sonnetModel: neon ?? hydrogen ?? flash ?? flagship, haikuModel: hydrogen ?? flash ?? neon ?? flagship };
+}
+
+export function defaultDispatchModel() {
+  if (!getCatalog().some(isVisibleModel)) return null;
+  const menu = menuModels().filter(item => !ORCHESTRATOR.test(item.model));
+  return menu.find(item => NEON.test(item.model))?.model
+    ?? menu.find(item => CARBON.test(item.model))?.model
+    ?? menu.find(item => HYDROGEN.test(item.model))?.model
+    ?? menu.find(item => FLASH.test(item.model))?.model
+    ?? null;
 }
 
 /**

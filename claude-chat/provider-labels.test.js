@@ -28,3 +28,25 @@ test("会员额度使用用户可读的窗口名称并带独立说明行", () =>
   assert.match(html, /label === "周" \? "7天"/);
   assert.match(html, /后重置/);
 });
+
+test("Gemini 会员卡片只显示 Gemini 的 5 小时和 7 天额度", () => {
+  const start = html.indexOf("function renderQuotaBarRow(");
+  const end = html.indexOf("async function checkProviderUsageLimits(", start);
+  assert.ok(start >= 0 && end > start);
+  const render = new Function("_providerUsageLimits", "formatLimitReset", "escapeAttr", "escapeHtml",
+    html.slice(start, end) + '\nreturn renderProviderUsageLimit({ provider: "antigravity" });');
+  const fiveHour = { usedPercent: 10, remainingPercent: 90, resetAt: "2026-11-25T12:00:00Z" };
+  const week = { usedPercent: 80, remainingPercent: 20, resetAt: "2026-11-29T12:00:00Z" };
+  const otherWeek = { usedPercent: 100, remainingPercent: 0, resetAt: "2026-11-30T12:00:00Z" };
+  const resetCalls = [];
+  const formatReset = (resetAt, format) => { resetCalls.push([resetAt, format]); return "1 小时"; };
+  const renderGroups = groups => render({ antigravity: { available: true, groups } },
+    formatReset, value => value, value => value);
+  const thirdParty = { key: "3p", label: "Claude/GPT", week: otherWeek };
+  const argon = { key: "gemini-argon-wtu", label: "Argon", week: otherWeek };
+  const output = renderGroups([thirdParty, { key: "gemini", label: "Gemini", fiveHour, week }, argon]);
+  assert.equal((output.match(/class="auth-quota-row"/g) ?? []).length, 2);
+  assert.match(output, /5 小时额度 90%.*7 天额度 20%/);
+  assert.deepEqual(resetCalls, [[fiveHour.resetAt, "hm"], [week.resetAt, "dh"]]);
+  assert.equal(renderGroups([thirdParty, argon]), "");
+});

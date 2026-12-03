@@ -8,10 +8,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import vm from "node:vm";
 
 const html = await readFile(new URL("./public/index.html", import.meta.url), "utf8");
@@ -99,7 +100,7 @@ test("URL 白名单放行 Windows 绝对路径和相对路径，挡掉其他协�
   }
 });
 
-test("Markdown 本地链接保留 Windows 盘符路径，包括隐藏目录前的分隔符", async () => {
+test("Markdown 本地链接和图片保留 Windows 盘符路径，包括隐藏目录前的分隔符", async () => {
   const context = vm.createContext({});
   const markedSource = await readFile(new URL("./public/marked.min.js", import.meta.url), "utf8");
   vm.runInContext(markedSource, context);
@@ -111,10 +112,12 @@ test("Markdown 本地链接保留 Windows 盘符路径，包括隐藏目录前�
     [String.raw`[打开目录](<C:\Users\lenovo\.codex\sessions\2026\11\18>)`, "C:/Users/lenovo/.codex/sessions/2026/11/18"],
     [String.raw`[打开目录](C:\.cache "目录")`, "C:/.cache"],
     ["[打开说明](./说明.md)", "./说明.md"],
+    ["![审片图](<D:/旅居项目/关键静帧 v2.jpg>)", "D:/旅居项目/关键静帧 v2.jpg"],
+    [String.raw`![审片图](D:\.cache\画面.jpg)`, "D:/.cache/画面.jpg"],
   ]) {
-    const href = context.marked.parse(markdown).match(/href="([^"]+)"/)?.[1];
-    assert.ok(href, markdown);
-    assert.equal(decodeURIComponent(href), expected, markdown);
+    const url = context.marked.parse(markdown).match(/(?:href|src)="([^"]+)"/)?.[1];
+    assert.ok(url, markdown);
+    assert.equal(decodeURIComponent(url), expected, markdown);
   }
 });
 
@@ -184,9 +187,19 @@ async function reservePort() {
   return port;
 }
 
-test("对话页自己发 CSP 头——Tauri 那份管不到跨源 iframe", { timeout: 15_000 }, async () => {
+test("对话页自己的 CSP 与桌面图片预览接口", { timeout: 15_000 }, async (t) => {
   const scratch = await mkdtemp(join(tmpdir(), "inkfellow-csp-"));
   const authFile = join(scratch, "auth-profile.json");
+  const vault = join(scratch, "vault");
+  const outside = join(scratch, "outside");
+  const file = "关键静帧 100%.png";
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9U8AAAAASUVORK5CYII=", "base64");
+  await mkdir(vault);
+  await mkdir(outside);
+  await writeFile(join(vault, file), png);
+  await writeFile(join(vault, "renamed.png"), "<html>Not an image</html>");
+  await writeFile(join(outside, file), png);
+  await symlink(outside, join(vault, "linked"), process.platform === "win32" ? "junction" : "dir");
   const port = await reservePort();
   const token = "offline-csp-test-token";
   await writeFile(authFile, JSON.stringify({
@@ -201,6 +214,7 @@ test("对话页自己发 CSP 头——Tauri 那份管不到跨源 iframe", { tim
       PORT: String(port),
       HOST: "127.0.0.1",
       DESKTOP_AGENT_TOKEN: token,
+      VAULT_PATH: vault,
       CLAUDE_CHAT_DATA_DIR: scratch,
       CLAUDE_CHAT_AUTH_PROFILE_FILE: authFile,
     },
@@ -237,6 +251,22 @@ test("对话页自己发 CSP 头——Tauri 那份管不到跨源 iframe", { tim
     assert.equal(completionScript.status, 200);
     assert.match(completionScript.headers.get("content-type"), /javascript/);
     assert.match(await completionScript.text(), /InkfellowTurnCompletionTracker/);
+
+    await t.test("本地图片只通过认证接口预览 Vault 内的实际图片", async () => {
+      const headers = { Authorization: `Bearer ${token}` };
+      const imageUrl = (path) => `http://127.0.0.1:${port}/api/local-image?${new URLSearchParams({ path })}`;
+      for (const path of [encodeURI(file).replace("%25", "%"), join(vault, file), pathToFileURL(join(vault, file)).href]) {
+        const image = await fetch(imageUrl(path), { headers });
+        assert.equal(image.status, 200, path);
+        assert.equal(image.headers.get("content-type"), "image/png");
+        assert.equal(image.headers.get("x-content-type-options"), "nosniff");
+        assert.deepEqual(Buffer.from(await image.arrayBuffer()), png);
+      }
+      assert.equal((await fetch(`${imageUrl(file)}&token=${token}`)).status, 403);
+      for (const path of ["missing.png", "renamed.png", join(outside, file), `linked/${file}`]) {
+        assert.equal((await fetch(imageUrl(path), { headers })).status, 404, path);
+      }
+    });
   } finally {
     child.kill();
     await delay(100);

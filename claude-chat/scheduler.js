@@ -23,9 +23,8 @@ export function init(context) {
   // Register wechat adapter
   channelAdapters.wechat = {
     async send(peer, text) {
-      if (!existsSync(ctx.WECHAT_CONFIG_FILE)) throw new Error("WeChat not connected");
-      const creds = JSON.parse(readFileSync(ctx.WECHAT_CONFIG_FILE, "utf8"));
-      if (!creds.token || !creds.baseUrl) throw new Error("WeChat credentials incomplete");
+      const creds = ctx.readWechatConfig();
+      if (!creds) throw new Error("WeChat not connected");
       const targetPeer = peer || creds.lastPeer || creds.userId;
       if (!targetPeer) throw new Error("WeChat target peer unavailable");
       const ctxToken = typeof ctx.resolveWechatPeerContextToken === "function"
@@ -354,7 +353,8 @@ async function _runAgent(job) {
   };
 
   const ac = new AbortController();
-  const timeout = setTimeout(() => ac.abort(), 5 * 60 * 1000);
+  const timeoutMs = Number.parseInt(process.env.CRON_TIMEOUT_MS || "0", 10) || 0;
+  const timeout = timeoutMs > 0 ? setTimeout(() => ac.abort(), timeoutMs) : null;
 
   let finalResult = "";
   try {
@@ -379,7 +379,7 @@ async function _runAgent(job) {
       }
     }
   } finally {
-    clearTimeout(timeout);
+    if (timeout) clearTimeout(timeout);
   }
 
   return finalResult;

@@ -165,7 +165,7 @@ test("shared native session has only one writer across dispatch and subtask scop
   }
   const ctx = vm.createContext({
     DISPATCH_SESSION_WRITERS: new Set(), resolveDispatchProfile: () => ({ id: "p1", provider: "codex", name: "Codex" }),
-    isCodexAuthAvailable: () => true, isSubscriptionProvider: () => true, dispatchModelForProfile: () => "m1", Codex: MockCodex, CODEX_CLIENT_OPTIONS: {},
+    isCodexAuthAvailable: () => true, isSubscriptionProvider: () => true, resolveDispatchModel: (_profile, model) => model || "m1", Codex: MockCodex, CODEX_CLIENT_OPTIONS: {},
     codexSandboxMode: () => "workspace-write", codexItemText: item => item.text, AbortController,
   });
   vm.runInContext(server.slice(server.indexOf("async function executeProviderDispatch("), server.indexOf("/* 正在跑的子任务追问")), ctx);
@@ -401,7 +401,7 @@ test("dispatch captures completed-only Gemini and Codex tools once", async () =>
       DISPATCH_SESSION_WRITERS: new Set(), resolveDispatchProfile: () => ({ id: "p1", provider, name: provider }),
       isCodexAuthAvailable: () => true, isAgyAuthAvailable: () => true, isSubscriptionProvider: () => true,
       agyProvider,
-      dispatchModelForProfile: () => "model", codexSandboxMode: () => "workspace-write", CODEX_CLIENT_OPTIONS: {}, AbortController,
+      resolveDispatchModel: (_profile, model) => model || "model", codexSandboxMode: () => "workspace-write", CODEX_CLIENT_OPTIONS: {}, AbortController,
       codexToolName: item => item.type, codexToolInput: item => item, codexItemText: item => item.text,
       agyToolName: step => step.tool_name, agyToolInput: input => input,
       runAgy: async ({ model, onEvent }) => {

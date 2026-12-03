@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, readFileSync, renameSync, rmSync, rmdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, renameSync, rmSync, rmdirSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { readFile } from "node:fs/promises";
@@ -803,11 +803,14 @@ const TEST_SDK = `
   }
 `;
 
-async function withSidecar(dir, token, run, { beforeStart, extraEnv } = {}) {
-  const listener = createServer().listen(0, "127.0.0.1");
-  await once(listener, "listening");
-  const { port } = listener.address();
-  await new Promise(resolve => listener.close(resolve));
+async function withSidecar(dir, token, run, { beforeStart, extraEnv, startupTimeout = 10_000, excludedPorts = [] } = {}) {
+  let port;
+  do {
+    const listener = createServer().listen(0, "127.0.0.1");
+    await once(listener, "listening");
+    port = listener.address().port;
+    await new Promise(resolve => listener.close(resolve));
+  } while (excludedPorts.includes(port));
   if (typeof beforeStart === "function") await beforeStart(port);
   const auth = join(dir, "profiles.json");
   const mock = join(dir, "test-sdk.mjs");
@@ -835,7 +838,7 @@ async function withSidecar(dir, token, run, { beforeStart, extraEnv } = {}) {
   let log = "";
   for (const stream of [child.stdout, child.stderr]) stream.setEncoding("utf8").on("data", part => { log += part; });
   try {
-    const started = Date.now() + 10_000;
+    const started = Date.now() + startupTimeout;
     while (!log.includes("claude-chat listening")) {
       if (child.exitCode != null || Date.now() > started) throw new Error(log);
       await delay(20);
@@ -1261,6 +1264,88 @@ test("WeChat routes through Fellow, shares history/memory, tags tickets, and pus
   });
 });
 
+test("desktop WeChat migrates its last login and resumes polling across sidecar restarts", { timeout: 100_000 }, async () => {
+  await withTempDir(async dir => {
+    const polls = [];
+    const mockWechat = createHttpServer(async (req, res) => {
+      if (req.url !== "/ilink/bot/getupdates") {
+        res.writeHead(404).end();
+        return;
+      }
+      let body = "";
+      for await (const chunk of req) body += chunk;
+      polls.push({ authorization: req.headers.authorization, cursor: JSON.parse(body).get_updates_buf });
+      if (polls.length === 1) {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ret: 0, msgs: [], get_updates_buf: "live-cursor" }));
+      }
+    }).listen(0, "127.0.0.1");
+    await once(mockWechat, "listening");
+
+    try {
+      const baseUrl = `http://127.0.0.1:${mockWechat.address().port}`;
+      const newest = join(dir, "wechat-bot-10021.json");
+      const oldest = join(dir, "wechat-bot-10022.json");
+      writeFileSync(newest, JSON.stringify({
+        baseUrl, token: "latest-login", botId: "latest-bot", savedAt: "2026-06-02T00:00:00Z",
+        lastPeer: "latest-peer", notifyTicketsMode: "all",
+      }));
+      writeFileSync(oldest, JSON.stringify({
+        baseUrl, token: "old-login", botId: "old-bot", savedAt: "2026-06-01T00:00:00Z",
+      }));
+      utimesSync(newest, new Date("2026-06-02T00:00:00Z"), new Date("2026-06-02T00:00:00Z"));
+      utimesSync(oldest, new Date("2026-06-03T00:00:00Z"), new Date("2026-06-03T00:00:00Z"));
+      writeFileSync(join(dir, "wechat-bot-10023.json"), "{");
+      writeFileSync(join(dir, "wechat-bot-10021.sync.json"), JSON.stringify({ get_updates_buf: "latest-cursor" }));
+      writeFileSync(join(dir, "wechat-bot-10022.sync.json"), JSON.stringify({ get_updates_buf: "old-cursor" }));
+
+      const token = "desktop-wechat-test";
+      const options = { extraEnv: { DESKTOP_MODE: "true" }, startupTimeout: 30_000 };
+      const request = (port, route, opts = {}) => fetch(`http://127.0.0.1:${port}/api/wechat/${route}`, {
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, ...opts,
+      });
+      const status = async port => (await request(port, "status")).json();
+
+      let initialPort;
+      await withSidecar(dir, token, async port => {
+        initialPort = port;
+        assert.deepEqual(await status(port), {
+          connected: true, botId: "latest-bot", notifyTicketsMode: "all", hasLastPeer: true,
+        });
+        await waitFor(() => polls.length >= 2);
+        assert.deepEqual(polls.slice(0, 2), [
+          { authorization: "Bearer latest-login", cursor: "latest-cursor" },
+          { authorization: "Bearer latest-login", cursor: "live-cursor" },
+        ]);
+        const response = await request(port, "settings", {
+          method: "PATCH", body: JSON.stringify({ notifyTicketsMode: "off" }),
+        });
+        assert.deepEqual(await response.json(), { ok: true, notifyTicketsMode: "off" });
+      }, options);
+
+      await withSidecar(dir, token, async port => {
+        assert.notEqual(port, initialPort);
+        assert.deepEqual(await status(port), {
+          connected: true, botId: "latest-bot", notifyTicketsMode: "off", hasLastPeer: true,
+        });
+        await waitFor(() => polls.length >= 3);
+        assert.deepEqual(polls[2], { authorization: "Bearer latest-login", cursor: "live-cursor" });
+        const response = await request(port, "logout", { method: "POST" });
+        assert.deepEqual(await response.json(), { ok: true });
+        assert.deepEqual(await status(port), { connected: false });
+      }, { ...options, excludedPorts: [initialPort] });
+
+      await withSidecar(dir, token, async port => {
+        assert.deepEqual(await status(port), { connected: false });
+        assert.equal(polls.length, 3);
+      }, options);
+    } finally {
+      mockWechat.closeAllConnections();
+      await new Promise(resolve => mockWechat.close(resolve));
+    }
+  });
+});
+
 test("full-machine mode allows outside-vault cwd & writes while protecting OS system directories", async () => {
   await withTempDir(async dir => {
     const vault = join(dir, "vault");
@@ -1562,5 +1647,85 @@ test("orchestrator-mcp-bridge supports cross-model scheduler tools and WeChat qu
       mockWechat.closeAllConnections?.();
       await new Promise(resolve => mockWechat.close(resolve));
     }
+  });
+});
+
+test("WorkerWatchdog defaults to no silence timeout for multi-hour tasks and relies on liveness", async () => {
+  await withTempDir((dir) => {
+    let clock = 1_000_000;
+    const store = createTicketStore({ dir, now: () => clock });
+    const t = store.create({ title: "超长视频渲染与分析", goal: "跑 2 小时", writeScope: ["wiki/"] });
+    store.update(t.id, (d) => {
+      d.status = "running";
+      d.execution.attempt = 1;
+      d.execution.startedAt = new Date(clock).toISOString();
+      d.execution.lastActivityAt = clock;
+    });
+
+    let alive = true;
+    const flags = [];
+    const dog = new WorkerWatchdog({
+      ticketStore: store,
+      onFlag: (ticket, reason, meta) => flags.push({ id: ticket.id, reason, kind: meta.kind }),
+      isWorkerAlive: () => alive,
+      livenessGraceMs: 60_000,
+      now: () => clock,
+    });
+
+    // 连续 2 小时无新进展，只要执行器还活着就绝不误报
+    clock += 2 * 60 * 60_000;
+    assert.equal(dog.checkOnce().length, 0);
+    assert.equal(flags.length, 0);
+
+    // 执行器真正意外退出/失联时，立即触发 worker_lost
+    alive = false;
+    assert.equal(dog.checkOnce().length, 1);
+    assert.equal(flags.at(-1).kind, "worker_lost");
+  });
+});
+
+test("Orchestrator suppresses stall while a tool is running and auto-recovers on new activity", async () => {
+  await withTempDir(async (dir) => {
+    let clock = 2_000_000;
+    const store = createTicketStore({ dir: join(dir, "tickets"), now: () => clock });
+    const vaultDir = join(dir, "vault");
+    mkdirSync(vaultDir, { recursive: true });
+    const orch = createOrchestrator({
+      ticketStore: store,
+      defaultCwd: vaultDir,
+      stallTimeoutMs: 60_000,
+      now: () => clock,
+      launchWorker: async () => {},
+      messageWorker: async () => {},
+      stopWorker: async () => {},
+      notifyClient: () => {},
+    });
+
+    const receipt = await orch.dispatchTask({
+      title: "长耗时工具测试",
+      goal: "跑一个 10 分钟命令",
+      writeScope: [],
+      allowBash: true,
+    });
+    const ticket = store.get(receipt.ticketId);
+
+    // 正在执行长耗时 Bash 工具：即使超过 10 分钟也不触发 stalled
+    orch.recordWorkerStep(ticket.workerConversationId, "Bash", { command: "render.py" }, { attempt: 1, id: "t1", phase: "start" });
+    clock += 10 * 60_000;
+    assert.equal(orch.watchdog.checkOnce().length, 0);
+    assert.equal(store.get(ticket.id).status, "running");
+
+    // 工具结束后，若显式配置了 stallTimeoutMs 且真的空等超时，触发 stalled
+    orch.recordWorkerStep(ticket.workerConversationId, "Bash", {}, { attempt: 1, id: "t1", phase: "result", isError: false });
+    clock += 65_000;
+    assert.equal(orch.watchdog.checkOnce().length, 1);
+    assert.equal(store.get(ticket.id).status, "needs_attention");
+
+    // 一旦 Worker 恢复产生新动态，自动自愈回 running，不再永久卡黄
+    clock += 5_000;
+    orch.onWorkerActivity(ticket.workerConversationId, 1);
+    const recovered = store.get(ticket.id);
+    assert.equal(recovered.status, "running");
+    assert.equal(recovered.result.attentionReason, null);
   });
 });

@@ -3,11 +3,12 @@
  * WorkerWatchdog —— 后台 Worker 外部看门狗
  * ══════════════════════════════════════════════════════════════════════
  *
- * 桌面端主会话为了不误杀长任务取消了静默超时，但后台并发 Worker 一旦陷入
- * 工具报错死循环、卡死不动、或越界改文件，用户切回军师根本察觉不到。
- *
- * 看门狗在 Worker 之外独立巡检，命中异常时自动标黄为 needs_attention 并触发
- * 回调（暂停或告警通知军师与用户），绝不让后台任务默默空转烧额度。
+ * 桌面端主会话与后台并发 Worker 都支持超长 AI 任务（数小时均属正常），因此默认
+ * 不再以「几分钟无新事件」猜它卡住。看门狗只盯真正确定性的异常：
+ *   1. 工具连续报错死循环（error_loop）
+ *   2. 越界修改工单范围外的文件（scope_violation）
+ *   3. 底层执行器会话意外退出/失联却未正常结算（worker_lost，需提供 isWorkerAlive）
+ * 若显式传入 stallTimeoutMs > 0，也会跳过正在运行长耗时工具的工单。
  */
 
 import { isPathWithinScope, scopedWriteTarget } from "./write-scope-lock.js";
@@ -88,20 +89,26 @@ export class WorkerWatchdog {
     ticketStore,
     onFlag,
     intervalMs = 30_000,
-    stallTimeoutMs = 5 * 60_000,
+    stallTimeoutMs = 0,
     maxConsecutiveErrors = 4,
+    livenessGraceMs = 60_000,
     now = () => Date.now(),
     activityAt = ticket => ticket.execution?.lastActivityAt,
+    isWorkerAlive = null,
+    hasActiveTools = null,
   } = {}) {
     if (!ticketStore) throw new TypeError("ticketStore is required");
     if (typeof onFlag !== "function") throw new TypeError("onFlag is required");
     this.ticketStore = ticketStore;
     this.onFlag = onFlag;
     this.intervalMs = intervalMs;
-    this.stallTimeoutMs = stallTimeoutMs;
+    this.stallTimeoutMs = Number(stallTimeoutMs) > 0 ? Number(stallTimeoutMs) : 0;
     this.maxConsecutiveErrors = maxConsecutiveErrors;
+    this.livenessGraceMs = Math.max(0, Number(livenessGraceMs) || 0);
     this.now = now;
     this.activityAt = activityAt;
+    this.isWorkerAlive = typeof isWorkerAlive === "function" ? isWorkerAlive : null;
+    this.hasActiveTools = typeof hasActiveTools === "function" ? hasActiveTools : null;
     this._timer = null;
     this._flagged = new Set(); // ticketId:attempt 防止同一轮重复告警
   }
@@ -161,7 +168,18 @@ export class WorkerWatchdog {
       }
 
       const lastActivity = Number(this.activityAt(ticket) || 0);
-      if (lastActivity > 0 && current - lastActivity >= this.stallTimeoutMs) {
+      if (this.isWorkerAlive && ticket.status === "running") {
+        const startedAt = Date.parse(ticket.execution?.startedAt || "") || lastActivity;
+        if (startedAt > 0 && current - startedAt >= this.livenessGraceMs && !this.isWorkerAlive(ticket)) {
+          const reason = "后台执行器已意外退出或失去连接，请进入现场查看已有进度或重试。";
+          this._trigger(ticket, reason, { kind: "worker_lost" });
+          flagged.push({ ticketId: ticket.id, reason });
+          continue;
+        }
+      }
+
+      if (this.stallTimeoutMs > 0 && lastActivity > 0 && current - lastActivity >= this.stallTimeoutMs) {
+        if (this.hasActiveTools?.(ticket)) continue;
         const mins = Math.max(1, Math.round((current - lastActivity) / 60_000));
         const reason = `后台任务已超过 ${mins} 分钟无新进展，可能卡住，建议进入现场查看或中止。`;
         this._trigger(ticket, reason, { kind: "stalled", silentMs: current - lastActivity });

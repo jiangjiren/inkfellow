@@ -171,6 +171,81 @@ html, body {
 .msg-body blockquote { border-left: 3px solid var(--border); padding: 2px 0 2px 10px; margin: 6px 0; color: var(--text-dim); }
 .msg-body a { color: var(--accent); text-decoration: none; }
 .msg-body a:hover { text-decoration: underline; }
+.msg-body img { max-width: 100%; height: auto; }
+.msg-body .reply-image-thumbnail {
+  width: auto;
+  height: auto;
+  max-width: min(100%, 336px);
+  max-height: 216px;
+  object-fit: contain;
+  border-radius: var(--radius-item);
+  vertical-align: middle;
+}
+.reply-image-preview-button {
+  position: relative;
+  display: inline-block;
+  max-width: min(100%, 336px);
+  margin: 4px 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-item);
+  overflow: hidden;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  vertical-align: middle;
+}
+.reply-image-preview-button img { display: block; }
+.reply-image-preview-button:enabled { cursor: zoom-in; }
+.reply-image-preview-button:enabled::after {
+  content: "⤢";
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  display: grid;
+  place-items: center;
+  width: 23px;
+  height: 23px;
+  border-radius: 6px;
+  background: rgba(17, 19, 24, 0.8);
+  color: #fff;
+  font: 16px/1 var(--font-sans);
+  pointer-events: none;
+}
+.reply-image-preview-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.reply-image-viewer {
+  position: fixed;
+  inset: 0;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 52px 18px 18px;
+  border: 0;
+  overflow: hidden;
+  background: transparent;
+}
+.reply-image-viewer[open] { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; }
+.reply-image-viewer::backdrop { background: rgba(9, 10, 13, 0.9); }
+.reply-image-viewer-photo { display: block; max-width: 100%; max-height: 100%; object-fit: contain; }
+.reply-image-viewer-close {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid #ffffff45;
+  border-radius: 50%;
+  background: #ffffff1a;
+  color: #fff;
+  font: 24px/1 var(--font-sans);
+  cursor: pointer;
+}
+.reply-image-viewer-close:hover { background: #ffffff33; }
+.reply-image-viewer-close:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .msg-body hr { border: none; border-top: 1px solid var(--border); margin: 10px 0; }
 .msg-body table { border-collapse: collapse; width: 100%; margin: 6px 0; font-size: 12px; }
 .msg-body th,.msg-body td { border: 1px solid var(--border); padding: 4px 8px; text-align: left; }
@@ -2260,36 +2335,37 @@ details[open]:not(.thinking-active) .thinking-chevron { transform: rotate(90deg)
   line-height: 1.4;
 }
 
-/* ── Auth settings (账号配置列表) ── */
+/* ── Auth settings (Apple 风格分段设置面板) ── */
 #auth-backdrop {
   display: none;
   position: fixed;
   inset: 0;
   z-index: 290;
-  background: rgba(26,25,22,0.14);
+  background: rgba(26,25,22,0.18);
 }
 #auth-backdrop.open { display: block; }
 #auth-dialog {
   display: none;
   position: fixed;
   top: 54px;
-  right: 10px;
+  right: 12px;
   z-index: 300;
-  width: min(340px, calc(100% - 20px));
+  width: min(460px, calc(100% - 24px));
+  height: min(640px, calc(100dvh - 74px));
   max-height: calc(100dvh - 74px);
   overflow: hidden;
   border: 1px solid var(--border);
-  border-radius: 16px;
-  background: color-mix(in srgb, var(--bg) 92%, transparent);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  box-shadow: 0 16px 48px rgba(0,0,0,0.12), 0 4px 12px rgba(0,0,0,0.06);
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--bg) 93%, transparent);
+  backdrop-filter: blur(28px) saturate(1.35);
+  -webkit-backdrop-filter: blur(28px) saturate(1.35);
+  box-shadow: 0 24px 64px rgba(0,0,0,0.14), 0 4px 16px rgba(0,0,0,0.06);
   transform-origin: top right;
 }
 #auth-dialog.open {
   display: flex;
   flex-direction: column;
-  animation: dropFadeIn 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  animation: dropFadeIn 0.22s cubic-bezier(0.32, 0.72, 0, 1);
 }
 @keyframes dropFadeIn {
   from { opacity: 0; transform: scale(0.96) translateY(-8px); }
@@ -2303,9 +2379,7 @@ details[open]:not(.thinking-active) .thinking-chevron { transform: rotate(90deg)
   min-height: 0;
   animation: fadeIn 0.15s ease-out;
 }
-.auth-view.active {
-  display: flex;
-}
+.auth-view.active { display: flex; }
 @keyframes fadeIn {
   from { opacity: 0; }
   to { opacity: 1; }
@@ -2315,32 +2389,44 @@ details[open]:not(.thinking-active) .thinking-chevron { transform: rotate(90deg)
 .auth-head {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 14px 16px;
-  border-bottom: 1px solid var(--border);
+  gap: 8px;
+  padding: 14px 16px 12px;
   flex-shrink: 0;
 }
-.auth-title {
-  font-size: 14px;
-  font-weight: 650;
-  color: var(--text);
+#auth-view-form .auth-head { border-bottom: 1px solid var(--border); }
+.auth-head-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   flex: 1;
+  min-width: 0;
+}
+.auth-title {
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  color: var(--text);
 }
 #auth-status, #auth-form-status {
   font-size: 11px;
-  font-weight: 500;
+  font-weight: 550;
+  padding: 2px 8px;
+  border-radius: 999px;
   opacity: 0;
-  transition: opacity 0.25s;
+  transition: opacity 0.22s;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 220px;
 }
 #auth-status.visible, #auth-form-status.visible { opacity: 1; }
-#auth-status.saving, #auth-form-status.saving { color: var(--text-dim); }
-#auth-status.saved, #auth-form-status.saved  { color: var(--green); }
-#auth-status.error, #auth-form-status.error  { color: var(--red); }
+#auth-status.saving, #auth-form-status.saving { color: var(--text-dim); background: var(--bg3); }
+#auth-status.saved, #auth-form-status.saved   { color: var(--green); background: color-mix(in srgb, var(--green) 12%, transparent); }
+#auth-status.error, #auth-form-status.error   { color: var(--red); background: color-mix(in srgb, var(--red) 12%, transparent); }
 
 .auth-close, .auth-back {
   flex-shrink: 0;
-  width: 26px; height: 26px;
+  width: 28px; height: 28px;
   border: 0; border-radius: 50%;
   background: var(--bg3);
   color: var(--text-dim);
@@ -2348,57 +2434,147 @@ details[open]:not(.thinking-active) .thinking-chevron { transform: rotate(90deg)
   display: grid; place-items: center;
   transition: background 0.15s, color 0.15s;
 }
-.auth-close:hover, .auth-back:hover { background: var(--bg3); color: var(--text); }
-.auth-back { background: transparent; margin-left: -6px; }
+.auth-close:hover, .auth-back:hover { background: var(--border-strong); color: var(--text); }
+.auth-back { background: transparent; margin-left: -4px; }
+.auth-back:hover { background: var(--bg3); }
 
-/* ── Profile list ── */
-#auth-profile-list {
+/* ── Apple Segmented Control ── */
+.auth-seg-wrap {
+  padding: 0 16px 12px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.auth-segmented {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--bg3);
+}
+.auth-seg-thumb {
+  position: absolute;
+  top: 3px; bottom: 3px; left: 3px;
+  width: calc((100% - 6px) / 3);
+  border-radius: 7.5px;
+  background: var(--bg-document);
+  box-shadow: 0 1px 3px rgba(0,0,0,0.09), 0 0.5px 1px rgba(0,0,0,0.05);
+  transition: transform 0.24s var(--ease-out);
+  pointer-events: none;
+}
+.auth-seg-btn {
+  position: relative;
+  z-index: 1;
+  height: 28px;
+  border: 0;
+  background: transparent;
+  color: var(--text-dim);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 550;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  transition: color 0.16s ease;
+}
+.auth-seg-btn.active { color: var(--text); }
+.auth-seg-dot {
+  width: 6px; height: 6px;
+  border-radius: 50%;
+  background: #07c160;
+}
+
+/* ── Tab Panels ── */
+.auth-tab-panel {
+  display: none;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
-  flex: 1;
-  min-height: 0;
-  padding: 12px 12px 4px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+  padding: 14px 16px 20px;
+  gap: 14px;
 }
-#auth-profile-list::-webkit-scrollbar { width: 4px; }
-#auth-profile-list::-webkit-scrollbar-track { background: transparent; }
-#auth-profile-list::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+.auth-tab-panel.active { display: flex; }
+.auth-tab-panel::-webkit-scrollbar { width: 5px; }
+.auth-tab-panel::-webkit-scrollbar-track { background: transparent; }
+.auth-tab-panel::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 3px; }
 
-.auth-profile-group { display: flex; flex-direction: column; gap: 8px; }
-.auth-profile-group + .auth-profile-group { margin-top: 8px; }
-.auth-group-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; padding: 0 2px; }
-.auth-group-title { font-size: 11.5px; font-weight: 600; color: var(--text); }
-.auth-group-hint { font-size: 10.5px; color: var(--text-dim); }
-
-.auth-profile-item {
+.auth-sec-bar {
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-shrink: 0;
+}
+.auth-sec-note {
+  font-size: 11.5px;
+  color: var(--text-dim);
+  line-height: 1.4;
+}
+.auth-add-inline-btn {
+  flex-shrink: 0;
+  height: 28px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--accent);
+  color: #fff;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 550;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: background 0.15s, transform 0.1s;
+}
+.auth-add-inline-btn:hover { background: var(--accent-hover); }
+.auth-add-inline-btn:active { transform: scale(0.98); }
+
+/* ── Profile list ── */
+#auth-profile-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.auth-profile-group { display: flex; flex-direction: column; gap: 8px; }
+.auth-group-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 0 4px; }
+.auth-group-title { font-size: 11px; font-weight: 600; letter-spacing: 0.02em; color: var(--text-dim); }
+.auth-group-hint { font-size: 10.5px; color: var(--text-dim); opacity: 0.85; }
+
+.auth-profile-item {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
   gap: 12px;
-  padding: 11px 14px;
+  padding: 13px 14px;
   cursor: pointer;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 13px;
   background: var(--bg-document);
   width: 100%;
   text-align: left;
-  transition: background 0.15s ease, border-color 0.15s ease;
+  transition: background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
   box-shadow: var(--shadow-soft);
 }
 .auth-profile-item:hover {
-  background: var(--bg3);
   border-color: var(--border-strong);
 }
-.auth-profile-item.active { 
-  background: color-mix(in srgb, var(--accent) 4%, var(--bg-document));
-  border-color: color-mix(in srgb, var(--accent) 20%, transparent);
+.auth-profile-item.active {
+  background: color-mix(in srgb, var(--accent) 3.5%, var(--bg-document));
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  box-shadow: 0 0 0 3px var(--accent-ring);
 }
 
 /* 左侧 checkmark */
 .auth-profile-check {
   flex-shrink: 0;
+  margin-top: 2px;
   width: 18px;
   height: 18px;
   border-radius: 50%;
@@ -2414,7 +2590,6 @@ details[open]:not(.thinking-active) .thinking-chevron { transform: rotate(90deg)
   border-color: var(--accent);
   background: var(--accent);
   color: #fff;
-  transform: scale(1.05);
 }
 
 /* 中间文字 */
@@ -2423,11 +2598,11 @@ details[open]:not(.thinking-active) .thinking-chevron { transform: rotate(90deg)
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
 }
 .auth-profile-name {
   font-size: 13.5px;
-  font-weight: 600;
+  font-weight: 620;
   color: var(--text);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2436,13 +2611,13 @@ details[open]:not(.thinking-active) .thinking-chevron { transform: rotate(90deg)
 .auth-profile-item.active .auth-profile-name { color: var(--accent); }
 .auth-profile-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 6px;
   min-width: 0;
 }
 .auth-profile-head .auth-profile-name { min-width: 0; }
 .auth-profile-meta {
-  font-size: 11px;
+  font-size: 11.5px;
   color: var(--text-dim);
   display: flex;
   align-items: center;
@@ -2450,7 +2625,6 @@ details[open]:not(.thinking-active) .thinking-chevron { transform: rotate(90deg)
   min-width: 0;
 }
 
-/* 状态：一个点 + 一行中文。不再叠彩色 pill、emoji 和时钟图标 */
 .auth-dot {
   width: 6px;
   height: 6px;
@@ -2465,11 +2639,22 @@ details[open]:not(.thinking-active) .thinking-chevron { transform: rotate(90deg)
 .auth-dot.idle { animation: authDotBreathe var(--beat) ease-in-out infinite; }
 @keyframes authDotBreathe { 0%, 100% { opacity: 0.22; } 50% { opacity: 0.75; } }
 
-/* 账号名里已经带了厂商时就不重复写，这里只兜自定义命名的账号 */
 .auth-vendor {
   font-size: 10.5px;
-  font-weight: 500;
+  font-weight: 550;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--bg3);
   color: var(--text-dim);
+  flex-shrink: 0;
+}
+.auth-active-pill {
+  font-size: 10.5px;
+  font-weight: 550;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--accent-bg);
+  color: var(--accent);
   flex-shrink: 0;
 }
 .auth-status-text {
@@ -2478,91 +2663,120 @@ details[open]:not(.thinking-active) .thinking-chevron { transform: rotate(90deg)
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.auth-limit-percent {
-  font-weight: 650;
-  font-variant-numeric: tabular-nums;
-  color: var(--green);
-}
-.auth-limit-percent.warning  { color: var(--yellow); }
-.auth-limit-percent.critical { color: var(--red); }
-.auth-limit-summary {
-  display: block;
-  min-width: 0;
-  margin-top: 1px;
-  color: var(--text-dim);
-  font-size: 10.5px;
-  line-height: 1.35;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.auth-limit-summary-label { color: var(--text-dim); }
-.auth-limit-window { display: inline; }
-.auth-limit-label { margin-right: 3px; color: var(--text-dim); }
 
-/* Antigravity 有几组互不相干的配额池（Gemini、Claude/GPT，Pro 计划下 Argon 还单独
-   一组），这些数字挤不进状态行，所以铺在状态行下面，每组一行。 */
-.auth-limit-groups {
-  /* 两列的 grid：组名一列、数字一列。写死 min-width 对不齐——组名长短不一，
-     一行放得下另一行就被右边的编辑/删除按钮切掉了尾巴。 */
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: 2px 8px;
-  margin-top: 1px;
-  padding-left: 12px;          /* 对齐状态点后面的文字 */
-  font-size: 11px;
-  color: var(--text-dim);
-  min-width: 0;
-}
-.auth-limit-group { display: contents; }
-.auth-limit-group > span {
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-/* 数字那一列放不下就换行，不能截断：额度是这张卡片上最要紧的信息。
-   只在两个窗口之间换，「5小时 97%」本身不拆开。 */
-.auth-limit-group > span:last-child {
-  white-space: normal;
-  overflow: visible;
-}
-.auth-limit-group .auth-limit-window { white-space: nowrap; }
-
-/* 右侧操作按钮组 */
-
-.auth-profile-actions {
+/* ── 极简微进度条配额展示 ── */
+.auth-quota-list {
   display: flex;
-  align-items: center;
-  gap: 2px;
-  flex-shrink: 0;
-  opacity: 0.3;
-  transition: opacity 0.15s ease;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 4px;
+  padding-top: 7px;
+  border-top: 1px solid var(--border);
 }
-.auth-profile-item:hover .auth-profile-actions { opacity: 1; }
+.auth-quota-row {
+  display: grid;
+  grid-template-columns: minmax(58px, 86px) minmax(0, 1fr) 36px;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+}
+.auth-quota-name {
+  color: var(--text-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.auth-quota-track {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--bg3);
+  overflow: hidden;
+}
+.auth-quota-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--green);
+  transition: width 0.3s ease;
+}
+.auth-quota-fill.warning  { background: var(--yellow); }
+.auth-quota-fill.critical { background: var(--red); }
+.auth-quota-val {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-weight: 620;
+  color: var(--text);
+}
+.auth-quota-val.warning  { color: var(--yellow); }
+.auth-quota-val.critical { color: var(--red); }
 
-.auth-profile-login,
-.auth-profile-hide,
-.auth-profile-edit,
-.auth-profile-del {
-  width: 26px; height: 26px;
-  border: none; border-radius: 6px;
-  background: none;
+/* ── 右侧 ··· 更多操作按钮 + 悬浮菜单 ── */
+.auth-more-btn {
+  width: 28px; height: 28px;
+  margin: -2px -4px 0 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-dim);
   cursor: pointer;
   display: grid; place-items: center;
-  font-size: 13px;
-  color: var(--text-dim);
-  transition: all 0.15s ease;
-  padding: 0;
+  flex-shrink: 0;
+  transition: background 0.14s, color 0.14s;
 }
-.auth-profile-login:hover,
-.auth-profile-hide:hover,
-.auth-profile-edit:hover { background: var(--bg3); color: var(--text); }
-.auth-profile-del:hover  { background: rgba(192,57,43,0.1); color: var(--red); }
+.auth-more-btn:hover, .auth-more-btn[aria-expanded="true"] {
+  background: var(--bg3);
+  color: var(--text);
+}
+.auth-popover-menu {
+  position: fixed;
+  z-index: 1100;
+  min-width: 162px;
+  padding: 5px;
+  border-radius: 11px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--bg-document) 96%, transparent);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  box-shadow: 0 12px 32px rgba(0,0,0,0.16), 0 2px 8px rgba(0,0,0,0.08);
+  display: none;
+  flex-direction: column;
+  gap: 2px;
+}
+.auth-popover-menu.open {
+  display: flex;
+  animation: dropFadeIn 0.14s var(--ease-out);
+}
+.auth-menu-item {
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  transition: background 0.12s, color 0.12s;
+}
+.auth-menu-item:hover { background: var(--bg3); }
+.auth-menu-item.danger { color: var(--red); }
+.auth-menu-item.danger:hover { background: color-mix(in srgb, var(--red) 11%, transparent); }
+.auth-menu-item.confirming {
+  background: var(--red);
+  color: #fff;
+  font-weight: 600;
+}
+.auth-menu-item.confirming:hover { background: var(--red); }
+.auth-menu-sep { height: 1px; background: var(--border); margin: 3px 6px; }
 
+/* ── 已隐藏账号折叠区 ── */
 .auth-hidden-section {
-  margin-top: 6px;
-  padding-top: 6px;
+  margin-top: 2px;
+  padding-top: 10px;
   border-top: 1px dashed var(--border);
 }
 .auth-hidden-toggle {
@@ -2573,15 +2787,15 @@ details[open]:not(.thinking-active) .thinking-chevron { transform: rotate(90deg)
   gap: 8px;
   padding: 6px 8px;
   border: none;
-  border-radius: 7px;
+  border-radius: 8px;
   background: none;
   color: var(--text-dim);
   font-family: inherit;
-  font-size: 11.5px;
+  font-size: 12px;
   cursor: pointer;
   transition: background 0.15s ease, color 0.15s ease;
 }
-.auth-hidden-toggle:hover { background: var(--bg2); color: var(--text); }
+.auth-hidden-toggle:hover { background: var(--bg3); color: var(--text); }
 .auth-hidden-chevron {
   transition: transform 0.16s ease;
   flex-shrink: 0;
@@ -2591,17 +2805,16 @@ details[open]:not(.thinking-active) .thinking-chevron { transform: rotate(90deg)
 .auth-hidden-list {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  margin-top: 4px;
+  gap: 6px;
+  margin-top: 6px;
 }
 .auth-hidden-row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 7px 10px;
-  border-radius: 8px;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 10px;
   background: var(--bg2);
-  opacity: 0.85;
 }
 .auth-hidden-info {
   flex: 1;
@@ -2612,14 +2825,14 @@ details[open]:not(.thinking-active) .thinking-chevron { transform: rotate(90deg)
 }
 .auth-hidden-name {
   font-size: 12.5px;
-  font-weight: 500;
+  font-weight: 550;
   color: var(--text);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .auth-hidden-reason {
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--text-dim);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2628,71 +2841,53 @@ details[open]:not(.thinking-active) .thinking-chevron { transform: rotate(90deg)
 .auth-hidden-actions {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   flex-shrink: 0;
 }
 .auth-hidden-pill {
-  padding: 3px 8px;
-  border-radius: 6px;
-  border: 1px solid var(--border);
-  background: var(--bg);
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-document);
   color: var(--text);
   font-family: inherit;
-  font-size: 11px;
-  cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease;
-}
-.auth-hidden-pill:hover { background: var(--bg3); border-color: var(--text-dim); }
-.auth-hidden-add-claude {
-  align-self: flex-start;
-  margin: 4px 2px 0;
-  padding: 3px 6px;
-  border: none;
-  background: none;
-  color: var(--text-dim);
-  font-family: inherit;
-  font-size: 11px;
-  cursor: pointer;
-  border-radius: 5px;
-  transition: color 0.15s ease, background 0.15s ease;
-}
-.auth-hidden-add-claude:hover { color: var(--text); background: var(--bg2); }
-
-/* ── Section labels in auth dialog ── */
-.auth-section-label {
   font-size: 11.5px;
-  font-weight: 600;
-  color: var(--text-dim);
-  padding: 12px 14px 6px;
-  flex-shrink: 0;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.15s ease;
 }
-.auth-section-label + #auth-profile-list { padding-top: 4px; }
-.completion-preferences { margin-top: 12px; padding: 12px 16px; border-top: 1px solid var(--border); }
-.completion-preferences[hidden] { display: none; }
-.completion-preferences label { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 12px; cursor: pointer; }
-.completion-preferences input { width: 16px; height: 16px; accent-color: var(--accent); }
-.completion-preferences p { margin: 6px 0 0; font-size: 11px; line-height: 1.6; color: var(--text-dim); }
+.auth-hidden-pill:hover { background: var(--bg3); }
+
+/* ── Tab 2：微信渠道 ── */
 #auth-wechat-section {
-  border-top: 1px solid var(--border);
-  padding: 0 12px 14px;
-  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
-/* 渠道卡跟账号卡同一套语言：一行讲完，要扫码才展开 */
 #wechat-card {
-  padding: 10px 14px;
-  border-radius: 12px;
+  padding: 16px;
+  border-radius: 15px;
   background: var(--bg-document);
   border: 1px solid var(--border);
   box-shadow: var(--shadow-soft);
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 14px;
 }
-.wechat-row { display: flex; align-items: center; gap: 10px; }
+.wechat-row { display: flex; align-items: center; gap: 12px; }
+.wechat-icon {
+  width: 40px; height: 40px;
+  border-radius: 11px;
+  background: color-mix(in srgb, #07c160 14%, transparent);
+  color: #07c160;
+  display: grid; place-items: center;
+  flex-shrink: 0;
+}
 .wechat-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-.wechat-name { font-size: 13.5px; font-weight: 600; color: var(--text); }
+.wechat-name { font-size: 14.5px; font-weight: 650; color: var(--text); }
 .wechat-meta {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-dim);
   display: flex;
   align-items: center;
@@ -2701,96 +2896,193 @@ details[open]:not(.thinking-active) .thinking-chevron { transform: rotate(90deg)
 }
 #wechat-action-btn {
   flex-shrink: 0;
-  height: 28px;
-  padding: 0 12px;
-  border: 1px solid var(--border-strong);
-  border-radius: 8px;
-  background: transparent;
-  color: var(--text);
+  height: 32px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 9px;
+  background: #07c160;
+  color: #fff;
   font: inherit;
-  font-size: 12px;
-  font-weight: 500;
+  font-size: 12.5px;
+  font-weight: 600;
   cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  transition: filter 0.15s ease, background 0.15s ease, color 0.15s ease;
 }
-#wechat-action-btn:hover { background: var(--bg3); }
-#wechat-action-btn.danger { color: var(--red); border-color: color-mix(in srgb, var(--red) 35%, transparent); }
+#wechat-action-btn:hover { filter: brightness(0.95); }
+#wechat-action-btn.danger {
+  background: transparent;
+  color: var(--red);
+  border: 1px solid color-mix(in srgb, var(--red) 35%, transparent);
+  font-weight: 550;
+}
+#wechat-action-btn.danger:hover {
+  filter: none;
+  background: color-mix(in srgb, var(--red) 10%, transparent);
+}
+#wechat-action-btn.danger.confirming {
+  background: var(--red);
+  color: #fff;
+  border-color: var(--red);
+}
 #wechat-qr-area {
   display: none;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
-  padding-top: 10px;
+  gap: 10px;
+  padding-top: 14px;
   border-top: 1px solid var(--border);
 }
 #wechat-qr-img {
-  width: 148px;
-  height: 148px;
-  border-radius: 8px;
+  width: 168px;
+  height: 168px;
+  padding: 6px;
+  border-radius: 12px;
   border: 1px solid var(--border);
   background: #fff;
+  box-shadow: 0 4px 14px rgba(0,0,0,0.06);
 }
-.wechat-hint { font-size: 11px; color: var(--text-dim); text-align: center; }
-.wechat-hint.warn { color: var(--yellow); font-weight: 500; }
-#wechat-verify-area { display: none; flex-direction: column; gap: 6px; width: 100%; align-items: center; }
-#wechat-verify-row { display: flex; gap: 6px; width: 84%; }
+.wechat-hint { font-size: 12px; color: var(--text-dim); text-align: center; line-height: 1.5; }
+.wechat-hint.warn { color: var(--yellow); font-weight: 550; }
+#wechat-verify-area { display: none; flex-direction: column; gap: 8px; width: 100%; align-items: center; }
+#wechat-verify-row { display: flex; gap: 8px; width: 100%; max-width: 240px; }
 #wechat-verify-input {
   flex: 1;
-  height: 30px;
-  padding: 0 8px;
-  border-radius: 8px;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 9px;
   border: 1px solid var(--border-strong);
   background: var(--bg-document);
   color: var(--text);
   font: inherit;
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: 0.2em;
   text-align: center;
   outline: none;
 }
+#wechat-verify-input:focus { border-color: var(--accent); }
 #wechat-verify-submit {
-  height: 30px;
-  padding: 0 12px;
+  height: 34px;
+  padding: 0 14px;
   border: none;
-  border-radius: 8px;
+  border-radius: 9px;
   background: var(--accent);
   color: #fff;
   font: inherit;
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 600;
   cursor: pointer;
 }
 #wechat-settings-area {
   display: none;
   flex-direction: column;
-  gap: 6px;
-  padding-top: 8px;
+  gap: 10px;
+  padding-top: 12px;
   border-top: 1px solid var(--border);
 }
-.wechat-setting-row {
+.wechat-radio-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.wechat-radio-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--bg2) 45%, var(--bg-document));
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.15s, background 0.15s;
+}
+.wechat-radio-card:hover { border-color: var(--border-strong); }
+.wechat-radio-card.active {
+  border-color: color-mix(in srgb, var(--accent) 50%, transparent);
+  background: var(--accent-bg);
+}
+.wechat-radio-card.active .auth-profile-check {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+.wechat-radio-title { font-size: 12.5px; font-weight: 580; color: var(--text); }
+.wechat-radio-desc { font-size: 11px; color: var(--text-dim); margin-top: 1px; line-height: 1.4; }
+.wechat-setting-foot {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font-size: 12px;
-  color: var(--text);
-}
-#wechat-notify-mode {
-  height: 28px;
-  padding: 0 8px;
-  border-radius: 8px;
-  border: 1px solid var(--border-strong);
-  background: var(--bg-document);
-  color: var(--text);
-  font: inherit;
-  font-size: 11.5px;
-  cursor: pointer;
-}
-.wechat-setting-hint {
   font-size: 11px;
   color: var(--text-dim);
   line-height: 1.45;
 }
+.wechat-bot-id {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  opacity: 0.72;
+  flex-shrink: 0;
+}
+.auth-coming-soon {
+  border-radius: 13px;
+  border: 1px dashed var(--border-strong);
+  padding: 12px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--text-dim);
+  font-size: 12px;
+}
+
+/* ── Tab 3：通知与偏好（Apple Switch） ── */
+.auth-pref-card {
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--bg-document);
+  overflow: hidden;
+  box-shadow: var(--shadow-soft);
+}
+.auth-pref-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 14px 15px;
+  border-bottom: 1px solid var(--border);
+}
+.auth-pref-row:last-child { border-bottom: 0; }
+.auth-pref-row[hidden] { display: none; }
+.auth-pref-title { font-size: 13.5px; font-weight: 580; color: var(--text); }
+.auth-pref-desc { font-size: 11.5px; color: var(--text-dim); margin-top: 3px; line-height: 1.45; }
+.apple-switch {
+  position: relative;
+  width: 42px; height: 24px;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+.apple-switch input { opacity: 0; width: 0; height: 0; position: absolute; }
+.apple-switch-slider {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: var(--border-strong);
+  transition: background 0.2s ease;
+}
+.apple-switch-slider::before {
+  content: "";
+  position: absolute;
+  width: 20px; height: 20px;
+  left: 2px; top: 2px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.22);
+  transition: transform 0.22s var(--ease-out);
+}
+.apple-switch input:checked + .apple-switch-slider { background: var(--green); }
+.apple-switch input:checked + .apple-switch-slider::before { transform: translateX(18px); }
+
 .msg-source-badge {
   display: inline-flex;
   align-items: center;
@@ -2805,63 +3097,11 @@ details[open]:not(.thinking-active) .thinking-chevron { transform: rotate(90deg)
   border: 1px solid color-mix(in srgb, #07c160 28%, transparent);
 }
 
-/* ── Add account 区域 ── */
-#auth-add-section {
-  padding: 10px 12px 14px;
-  flex-shrink: 0;
+/* ── 视图 2：统一添加 / 编辑表单 ── */
+#auth-add-form {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-}
-.auth-add-btn {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 12px;
-  border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--accent) 6%, transparent);
-  color: var(--accent);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: all 0.15s ease;
-}
-.auth-add-btn:hover {
-  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
-  background: color-mix(in srgb, var(--accent) 11%, transparent);
-}
-.auth-add-btn .add-icon {
-  display: grid; place-items: center;
-  color: inherit;
-}
-/* 再加一个 Claude 会员账号很少用到，给一行文字链接就够了，主按钮留给 API 账号 */
-.auth-add-link {
-  align-self: center;
-  padding: 3px 8px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--text-dim);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-  transition: color 0.15s ease;
-}
-.auth-add-link:hover {
-  color: var(--text);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-.auth-add-btn:focus-visible,
-.auth-add-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-
-/* 表单视图 */
-#auth-add-form {
-  display: block;
+  gap: 14px;
   padding: 16px;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
@@ -2869,34 +3109,83 @@ details[open]:not(.thinking-active) .thinking-chevron { transform: rotate(90deg)
   flex: 1;
   min-height: 0;
 }
-#auth-add-form::-webkit-scrollbar { width: 4px; }
-#auth-add-form::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+#auth-add-form::-webkit-scrollbar { width: 5px; }
+#auth-add-form::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 3px; }
 
-.form-group-title {
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--text-dim);
-  margin: 0 0 6px 4px;
+.auth-mode-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
 }
-.form-group-title.hidden { display: none; }
+.auth-mode-switch.hidden { display: none; }
+.auth-mode-card {
+  padding: 11px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--bg-document);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+.auth-mode-card:hover { border-color: var(--border-strong); }
+.auth-mode-card.active {
+  border-color: var(--accent);
+  background: var(--accent-bg);
+}
+.auth-mode-title { font-size: 13px; font-weight: 600; color: var(--text); }
+.auth-mode-card.active .auth-mode-title { color: var(--accent); }
+.auth-mode-desc { font-size: 11px; color: var(--text-dim); margin-top: 3px; line-height: 1.4; }
+
+#auth-member-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+#auth-member-picker.hidden { display: none; }
+.auth-member-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 14px;
+  border-radius: 13px;
+  border: 1px solid var(--border);
+  background: var(--bg-document);
+  box-shadow: var(--shadow-soft);
+}
+.auth-member-opt-info { flex: 1; min-width: 0; }
+.auth-member-opt-name {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.auth-member-opt-desc {
+  font-size: 11.5px;
+  color: var(--text-dim);
+  margin-top: 3px;
+  line-height: 1.45;
+}
 
 .add-hint {
-  margin: 5px 0 0;
-  font-size: 11px;
+  margin: 0;
+  font-size: 11.5px;
   line-height: 1.5;
   color: var(--text-dim);
 }
-/* 表单顶上那段说明：添加 Claude 会员账号时有好几行，贴着下面的输入框太挤 */
-#auth-form-hint { margin: 0 4px 10px; }
+#auth-form-hint { padding: 0 2px; }
+#auth-form-hint.hidden { display: none; }
 
 .form-group {
   display: flex;
   flex-direction: column;
   gap: 1px;
-  margin-bottom: 20px;
+  margin-bottom: 0;
   background: var(--bg-document);
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 13px;
   overflow: hidden;
   box-shadow: var(--shadow-soft);
 }
@@ -2905,7 +3194,7 @@ details[open]:not(.thinking-active) .thinking-chevron { transform: rotate(90deg)
 .add-field {
   display: flex;
   flex-direction: column;
-  padding: 10px 12px;
+  padding: 11px 13px;
   background: var(--bg-document);
   border-bottom: 1px solid var(--border);
 }
@@ -2913,11 +3202,200 @@ details[open]:not(.thinking-active) .thinking-chevron { transform: rotate(90deg)
 .add-field.hidden { display: none; }
 
 .add-field > label {
-  font-size: 11px;
+  font-size: 11.5px;
   color: var(--text-dim);
-  font-weight: 500;
+  font-weight: 550;
   margin-bottom: 6px;
 }
+
+.add-key-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.add-key-row input { flex: 1; }
+.add-key-eye {
+  flex-shrink: 0;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--bg-document);
+  color: var(--text-dim);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.add-key-eye:hover { background: var(--bg3); color: var(--text); }
+
+/* ── 未登录会员一键登录 & 设备码卡片 ── */
+.auth-inline-login-btn {
+  flex-shrink: 0;
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--accent);
+  color: #fff;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 580;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s, transform 0.1s;
+}
+.auth-inline-login-btn:hover { background: var(--accent-hover); }
+.auth-inline-login-btn:active { transform: scale(0.98); }
+.auth-inline-login-btn.ghost {
+  background: var(--bg3);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+}
+.auth-inline-login-btn.ghost:hover { background: var(--bg2); }
+.auth-inline-login-btn:disabled { opacity: 0.6; cursor: default; }
+
+.auth-unready-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.auth-unready-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 13px;
+  border-radius: 12px;
+  border: 1px dashed var(--border-strong);
+  background: color-mix(in srgb, var(--bg2) 45%, var(--bg-document));
+}
+.auth-unready-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.auth-unready-title { font-size: 13px; font-weight: 600; color: var(--text); display: flex; align-items: center; gap: 6px; }
+.auth-unready-desc { font-size: 11px; color: var(--text-dim); line-height: 1.4; }
+.auth-unready-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+
+.auth-codex-box {
+  margin-top: 6px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, transparent);
+  background: color-mix(in srgb, var(--accent) 6%, var(--bg-document));
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 11.5px;
+  color: var(--text);
+}
+.auth-codex-box-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-weight: 600;
+}
+.auth-codex-code-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.auth-device-code {
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  padding: 3px 9px;
+  border-radius: 7px;
+  background: var(--bg-document);
+  border: 1px solid var(--border-strong);
+  color: var(--accent);
+}
+.auth-codex-link {
+  color: var(--accent);
+  text-decoration: underline;
+  font-size: 11.5px;
+  word-break: break-all;
+}
+
+/* ── 首次打开且 0 可用账号时的轻量引导卡 ── */
+.first-run-auth-card {
+  margin: 28px auto 12px;
+  max-width: 440px;
+  width: calc(100% - 24px);
+  padding: 18px 18px 16px;
+  border-radius: 16px;
+  border: 1px solid var(--border);
+  background: var(--bg-document);
+  box-shadow: var(--shadow-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.first-run-auth-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+.first-run-auth-title {
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--text);
+  letter-spacing: -0.01em;
+}
+.first-run-auth-sub {
+  font-size: 12px;
+  color: var(--text-dim);
+  line-height: 1.5;
+  margin-top: 3px;
+}
+.first-run-auth-dismiss {
+  flex-shrink: 0;
+  width: 24px; height: 24px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+.first-run-auth-dismiss:hover { background: var(--bg3); color: var(--text); }
+.first-run-auth-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.first-run-auth-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--bg2) 45%, var(--bg-document));
+}
+.first-run-auth-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 4px;
+  font-size: 11.5px;
+  color: var(--text-dim);
+}
+.first-run-api-link {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--accent);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 560;
+  cursor: pointer;
+}
+.first-run-api-link:hover { text-decoration: underline; }
 
 .add-field input {
   height: 34px;
@@ -2933,12 +3411,11 @@ details[open]:not(.thinking-active) .thinking-chevron { transform: rotate(90deg)
 }
 .add-field input:focus {
   background: var(--bg-document);
-  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 10%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  box-shadow: 0 0 0 3px var(--accent-ring);
 }
 .add-field input::placeholder { color: var(--text-dim); opacity: 0.65; }
 
-/* 自定义 select */
 .select-wrapper {
   position: relative;
   display: flex;
@@ -2961,8 +3438,8 @@ details[open]:not(.thinking-active) .thinking-chevron { transform: rotate(90deg)
 }
 .add-provider-select:focus {
   background: var(--bg-document);
-  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 10%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  box-shadow: 0 0 0 3px var(--accent-ring);
 }
 .select-arrow {
   position: absolute;
@@ -2971,32 +3448,68 @@ details[open]:not(.thinking-active) .thinking-chevron { transform: rotate(90deg)
   color: var(--text-dim);
 }
 
-/* 提交键钉在底部，永远不用滚到才看得见 */
+.add-test-result {
+  font-size: 12px;
+  line-height: 1.45;
+  padding: 0 2px;
+}
+.add-test-result:empty { display: none; }
+.add-test-result.ok  { color: var(--green); }
+.add-test-result.err { color: var(--red); }
+.add-test-result.testing { color: var(--text-dim); }
+
 .add-actions {
   position: sticky;
   bottom: 0;
-  margin-top: 12px;
+  margin-top: auto;
   padding: 10px 0 2px;
-  background: linear-gradient(to bottom, transparent, var(--bg) 32%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: linear-gradient(to bottom, transparent, var(--bg) 36%);
 }
+.add-actions.hidden { display: none; }
+.add-test-btn {
+  flex-shrink: 0;
+  height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--bg-document);
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 550;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+.add-test-btn:hover { background: var(--bg3); }
+.add-test-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.add-test-btn.hidden { display: none; }
 .add-submit {
-  width: 100%;
-  height: 38px;
+  flex: 1;
+  height: 36px;
   border: none;
   border-radius: 10px;
-  background: var(--text);
-  color: var(--bg);
+  background: var(--accent);
+  color: #fff;
   font: inherit; font-size: 13px; font-weight: 600;
   cursor: pointer;
-  transition: opacity 0.15s ease, transform 0.15s ease;
+  transition: background 0.15s ease, transform 0.1s ease;
   display: grid; place-items: center;
 }
-.add-submit:hover { opacity: 0.86; }
+.add-submit:hover { background: var(--accent-hover); }
 .add-submit:active { transform: scale(0.99); }
-.add-submit:disabled { opacity: 0.4; cursor: not-allowed; transform: none; }
+.add-submit:disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
 
-/* 高级设置：预设已经填好的东西默认收起来 */
-.auth-adv { margin-bottom: 4px; }
+.auth-adv {
+  border-radius: 13px;
+  border: 1px solid var(--border);
+  background: var(--bg-document);
+  padding: 2px 0;
+  box-shadow: var(--shadow-soft);
+}
+.auth-adv.hidden { display: none; }
 .auth-adv > summary {
   list-style: none;
   cursor: pointer;
@@ -3004,23 +3517,24 @@ details[open]:not(.thinking-active) .thinking-chevron { transform: rotate(90deg)
   align-items: center;
   gap: 6px;
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 550;
   color: var(--text-dim);
-  padding: 8px 4px 8px 2px;
+  padding: 10px 13px;
   user-select: none;
 }
 .auth-adv > summary::-webkit-details-marker { display: none; }
 .auth-adv > summary:hover { color: var(--text); }
 .auth-adv-chev { flex-shrink: 0; transition: transform 0.18s var(--ease-out); }
 .auth-adv[open] > summary .auth-adv-chev { transform: rotate(90deg); }
+.auth-adv .form-group { border: 0; border-top: 1px solid var(--border); border-radius: 0; box-shadow: none; }
 
 .add-error {
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--red);
-  min-height: 0;
-  margin-top: 0;
-  text-align: center;
+  text-align: left;
+  padding: 0 2px;
 }
+.add-error:empty { display: none; }
 
 /* ── Mobile Slide-in UI ── */
 @media (max-width: 768px) {
@@ -3912,153 +4426,238 @@ details[open]:not(.thinking-active) .thinking-chevron { transform: rotate(90deg)
   </div>
   <div id="auth-backdrop"></div>
   <section id="auth-dialog" role="dialog" aria-modal="true" aria-labelledby="auth-dialog-title">
-    <!-- 视图 1：账号列表 -->
+    <!-- 视图 1：主设置（3 段导航） -->
     <div class="auth-view active" id="auth-view-list">
       <header class="auth-head">
-        <button class="auth-back" id="auth-close" title="关闭" aria-label="关闭账号设置">
-          <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M9 13L3 7L9 1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <div class="auth-head-left">
+          <span class="auth-title" id="auth-dialog-title">设置</span>
+          <span id="auth-status" aria-live="polite"></span>
+        </div>
+        <button class="auth-close" id="auth-close" title="关闭" aria-label="关闭设置">
+          <svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
         </button>
-        <span class="auth-title" id="auth-dialog-title">账号 &amp; 渠道</span>
-        <span id="auth-status" aria-live="polite"></span>
       </header>
 
-      <!-- AI 账号分组标签 -->
-      <div class="auth-section-label" aria-hidden="true">AI 账号</div>
-
-      <!-- 账号列表 -->
-      <div id="auth-profile-list" role="listbox" aria-label="账号列表"></div>
-
-      <!-- 底部添加区域 -->
-      <div id="auth-add-section">
-        <button id="auth-add-toggle" class="auth-add-btn" type="button" aria-expanded="false">
-          <span class="add-icon" aria-hidden="true">
-            <svg width="10" height="10" viewBox="0 0 10 10" fill="none"><path d="M5 1V9M1 5H9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
-          </span>
-          添加 API 账号
-        </button>
+      <div class="auth-seg-wrap">
+        <div class="auth-segmented" role="tablist" aria-label="设置分类">
+          <div class="auth-seg-thumb" id="auth-seg-thumb"></div>
+          <button type="button" class="auth-seg-btn active" data-auth-tab="accounts" role="tab" aria-selected="true">模型账号</button>
+          <button type="button" class="auth-seg-btn" data-auth-tab="channels" role="tab" aria-selected="false">
+            微信渠道<span class="auth-seg-dot" id="wechat-tab-dot" hidden></span>
+          </button>
+          <button type="button" class="auth-seg-btn" data-auth-tab="prefs" role="tab" aria-selected="false">通知偏好</button>
+        </div>
       </div>
-      
-      <!-- ── 接入渠道分组（微信等） ── -->
-      <div id="auth-wechat-section">
-        <div class="auth-section-label" aria-hidden="true">接入渠道</div>
-        <div id="wechat-card">
-          <div class="wechat-row">
-            <span class="wechat-info">
-              <span class="wechat-name">微信</span>
-              <span class="wechat-meta" id="wechat-status-text">
-                <span class="auth-dot idle" aria-hidden="true"></span><span class="auth-status-text">检测中…</span>
+
+      <!-- Tab 1：模型账号 -->
+      <div class="auth-tab-panel active" id="auth-panel-accounts" role="tabpanel">
+        <div class="auth-sec-bar">
+          <span class="auth-sec-note">选中账号将用于当前与后续新对话</span>
+          <button id="auth-add-toggle" class="auth-add-inline-btn" type="button" aria-expanded="false">
+            <svg width="10" height="10" viewBox="0 0 10 10" fill="none" aria-hidden="true"><path d="M5 1V9M1 5H9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+            添加账号
+          </button>
+        </div>
+        <div id="auth-profile-list" role="listbox" aria-label="账号列表"></div>
+      </div>
+
+      <!-- Tab 2：微信渠道 -->
+      <div class="auth-tab-panel" id="auth-panel-channels" role="tabpanel">
+        <div id="auth-wechat-section">
+          <div id="wechat-card">
+            <div class="wechat-row">
+              <div class="wechat-icon" aria-hidden="true">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M8.69 4C4.99 4 2 6.53 2 9.65c0 1.78.97 3.37 2.49 4.41l-.63 1.9 2.2-.9c.83.24 1.72.37 2.63.37.24 0 .48-.01.71-.03-.16-.51-.25-1.05-.25-1.61 0-3.16 3.07-5.73 6.85-5.73.24 0 .48.01.72.03C16.12 5.66 12.75 4 8.69 4zm-2.3 4.3a.9.9 0 1 1 0-1.8.9.9 0 0 1 0 1.8zm4.6 0a.9.9 0 1 1 0-1.8.9.9 0 0 1 0 1.8zm5.01 1.2c-3.14 0-5.7 2.13-5.7 4.76 0 2.62 2.56 4.75 5.7 4.75.77 0 1.51-.12 2.18-.34l1.85.75-.52-1.6c1.27-.88 2.09-2.21 2.09-3.56 0-2.63-2.56-4.76-5.6-4.76zm-1.92 3.85a.76.76 0 1 1 0-1.52.76.76 0 0 1 0 1.52zm3.84 0a.76.76 0 1 1 0-1.52.76.76 0 0 1 0 1.52z"/></svg>
+              </div>
+              <span class="wechat-info">
+                <span class="wechat-name">微信</span>
+                <span class="wechat-meta" id="wechat-status-text">
+                  <span class="auth-dot idle" aria-hidden="true"></span><span class="auth-status-text">检测中…</span>
+                </span>
               </span>
-            </span>
-            <button id="wechat-action-btn" type="button">连接</button>
-          </div>
-          <div id="wechat-qr-area">
-            <img id="wechat-qr-img" src="" alt="微信登录二维码"/>
-            <span class="wechat-hint">用微信扫码，并在手机上确认绑定</span>
-            <div id="wechat-verify-area">
-              <span class="wechat-hint warn">输入手机微信上显示的 4 位配对码</span>
-              <div id="wechat-verify-row">
-                <input id="wechat-verify-input" type="text" maxlength="6" placeholder="0000"/>
-                <button id="wechat-verify-submit" type="button">确认</button>
+              <button id="wechat-action-btn" type="button">连接</button>
+            </div>
+            <div id="wechat-qr-area">
+              <img id="wechat-qr-img" src="" alt="微信登录二维码"/>
+              <span class="wechat-hint">用微信扫一扫，并在手机上确认登录<br/><span style="font-size:11px;opacity:.78">二维码在本地生成，不经过第三方服务器</span></span>
+              <div id="wechat-verify-area">
+                <span class="wechat-hint warn">输入手机微信上显示的 4 位配对码</span>
+                <div id="wechat-verify-row">
+                  <input id="wechat-verify-input" type="text" maxlength="6" placeholder="0000"/>
+                  <button id="wechat-verify-submit" type="button">确认</button>
+                </div>
               </div>
             </div>
-          </div>
-          <div id="wechat-settings-area">
-            <label class="wechat-setting-row" for="wechat-notify-mode">
-              <span>后台任务推送微信</span>
-              <select id="wechat-notify-mode" aria-label="后台任务推送微信模式">
+            <div id="wechat-settings-area">
+              <div class="auth-group-title" style="padding:0">后台任务推送策略</div>
+              <select id="wechat-notify-mode" aria-label="后台任务推送微信模式" hidden>
                 <option value="wechat">仅微信发起</option>
                 <option value="all">全部任务（含电脑端）</option>
                 <option value="off">关闭自动推送</option>
               </select>
-            </label>
-            <div class="wechat-setting-hint">微信消息直连 ✦ Fellow，共享记忆与模型；发「整理记忆」可开启干净上下文。</div>
+              <div class="wechat-radio-cards" id="wechat-notify-cards">
+                <button type="button" class="wechat-radio-card active" data-wx-notify="wechat">
+                  <span class="auth-profile-check" style="margin-top:0" aria-hidden="true">✓</span>
+                  <span>
+                    <span class="wechat-radio-title" style="display:block">仅微信发起的任务</span>
+                    <span class="wechat-radio-desc" style="display:block">只把在微信里派给 Fellow 的后台任务结果推回微信</span>
+                  </span>
+                </button>
+                <button type="button" class="wechat-radio-card" data-wx-notify="all">
+                  <span class="auth-profile-check" style="margin-top:0" aria-hidden="true"></span>
+                  <span>
+                    <span class="wechat-radio-title" style="display:block">全部后台任务</span>
+                    <span class="wechat-radio-desc" style="display:block">包含电脑端发起的长任务，完成后也会推送微信</span>
+                  </span>
+                </button>
+                <button type="button" class="wechat-radio-card" data-wx-notify="off">
+                  <span class="auth-profile-check" style="margin-top:0" aria-hidden="true"></span>
+                  <span>
+                    <span class="wechat-radio-title" style="display:block">不自动推送</span>
+                    <span class="wechat-radio-desc" style="display:block">仅在你主动发消息询问进度时回复</span>
+                  </span>
+                </button>
+              </div>
+              <div class="wechat-setting-foot">
+                <span>在微信发「整理记忆」可开启干净上下文</span>
+                <span class="wechat-bot-id" id="wechat-bot-id-label"></span>
+              </div>
+            </div>
+          </div>
+          <div class="auth-coming-soon">
+            <span>飞书 · Telegram · Discord 渠道</span>
+            <span class="auth-vendor">后续扩展位</span>
           </div>
         </div>
       </div>
-      <section id="completion-preferences" class="completion-preferences" hidden>
-        <label for="completion-notifications-enabled">
-          <span>完成提醒</span>
-          <input id="completion-notifications-enabled" type="checkbox" checked aria-describedby="completion-notifications-hint" />
-        </label>
-        <p id="completion-notifications-hint">软件处于后台或最小化时，回复完成后显示系统通知并播放提示音。</p>
-      </section>
+
+      <!-- Tab 3：通知偏好 -->
+      <div class="auth-tab-panel" id="auth-panel-prefs" role="tabpanel">
+        <div class="auth-pref-card">
+          <div id="completion-preferences" class="auth-pref-row" hidden>
+            <div>
+              <div class="auth-pref-title">后台回复完成提醒</div>
+              <div class="auth-pref-desc" id="completion-notifications-hint">窗口处于后台或最小化时，回复或长任务完成后显示系统通知并播放提示音。</div>
+            </div>
+            <label class="apple-switch" aria-label="完成提醒">
+              <input id="completion-notifications-enabled" type="checkbox" checked aria-describedby="completion-notifications-hint" />
+              <span class="apple-switch-slider"></span>
+            </label>
+          </div>
+          <div class="auth-pref-row">
+            <div>
+              <div class="auth-pref-title">切换账号后自动关闭面板</div>
+              <div class="auth-pref-desc">关闭后可停留在设置中继续核对各账号剩余额度。</div>
+            </div>
+            <label class="apple-switch" aria-label="切换账号后自动关闭面板">
+              <input id="auth-auto-close-pref" type="checkbox" />
+              <span class="apple-switch-slider"></span>
+            </label>
+          </div>
+        </div>
+      </div>
     </div>
 
-    <!-- 视图 2：添加/编辑表单 -->
+    <!-- 视图 2：统一添加 / 编辑账号 -->
     <div class="auth-view" id="auth-view-form">
       <header class="auth-head">
-        <button class="auth-back" id="auth-back" title="返回" aria-label="返回账号列表">
-          <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M9 13L3 7L9 1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <div class="auth-head-left">
+          <button class="auth-back" id="auth-back" title="返回" aria-label="返回设置">
+            <svg width="13" height="13" viewBox="0 0 14 14" fill="none" aria-hidden="true"><path d="M9 12L4 7l5-5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <span class="auth-title" id="auth-form-title">添加账号</span>
+          <span id="auth-form-status" aria-live="polite"></span>
+        </div>
+        <button class="auth-close" id="auth-form-close" title="关闭" aria-label="关闭设置">
+          <svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
         </button>
-        <span class="auth-title" id="auth-form-title" style="margin-left: 2px;">添加 API 账号</span>
-        <span id="auth-form-status" aria-live="polite"></span>
       </header>
-      
+
       <div id="auth-add-form" role="form" aria-labelledby="auth-form-title">
-          <p class="add-hint" id="auth-form-hint">填写 API 密钥，按 API 用量计费或扣除 API 余额。</p>
-          <!-- 基本信息：只有这一段是常驻的 -->
-          <div class="form-group">
-            <div class="add-field" id="add-segment">
-              <label for="add-provider-select">厂商</label>
-              <div class="select-wrapper">
-                <select class="add-provider-select" id="add-provider-select" aria-label="账号类型">
-                  <option value="anthropic">Anthropic</option>
-                  <option value="deepseek">DeepSeek</option>
-                  <option value="openrouter">OpenRouter</option>
-                  <option value="minimax">MiniMax</option>
-                  <option value="custom">自定义</option>
-                </select>
-                <svg class="select-arrow" width="10" height="6" viewBox="0 0 10 6" fill="none"><path d="M1 1L5 5L9 1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
-              </div>
+        <!-- 添加模式下二选一：会员登录 / API 密钥 -->
+        <div class="auth-mode-switch" id="auth-mode-switch">
+          <button type="button" class="auth-mode-card active" data-add-mode="member">
+            <div class="auth-mode-title">会员登录</div>
+            <div class="auth-mode-desc">使用 Claude / ChatGPT / Gemini 会员额度</div>
+          </button>
+          <button type="button" class="auth-mode-card" data-add-mode="api">
+            <div class="auth-mode-title">API 密钥</div>
+            <div class="auth-mode-desc">填写 Key，按 API 用量计费</div>
+          </button>
+        </div>
+
+        <!-- 会员登录选择列表 -->
+        <div id="auth-member-picker" class="hidden"></div>
+
+        <p class="add-hint" id="auth-form-hint">填写 API 密钥，按 API 用量计费或扣除 API 余额。</p>
+
+        <div class="form-group" id="auth-form-main-group">
+          <div class="add-field" id="add-segment">
+            <label for="add-provider-select">厂商</label>
+            <div class="select-wrapper">
+              <select class="add-provider-select" id="add-provider-select" aria-label="账号类型">
+                <option value="anthropic">Anthropic</option>
+                <option value="deepseek">DeepSeek</option>
+                <option value="openrouter">OpenRouter</option>
+                <option value="minimax">MiniMax</option>
+                <option value="custom">自定义</option>
+              </select>
+              <svg class="select-arrow" width="10" height="6" viewBox="0 0 10 6" fill="none"><path d="M1 1L5 5L9 1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </div>
-            <div class="add-field">
-              <label for="add-name">账号名称</label>
-              <input id="add-name" type="text" autocomplete="off" spellcheck="false" placeholder="DeepSeek Pro" />
-            </div>
-            <div class="add-field" id="add-field-key">
-              <label for="add-key">API 密钥</label>
+          </div>
+          <div class="add-field">
+            <label for="add-name">账号名称</label>
+            <input id="add-name" type="text" autocomplete="off" spellcheck="false" placeholder="DeepSeek Pro" />
+          </div>
+          <div class="add-field" id="add-field-key">
+            <label for="add-key">API 密钥</label>
+            <div class="add-key-row">
               <input id="add-key" type="password" autocomplete="off" spellcheck="false" />
-            </div>
-            <div class="add-field hidden" id="add-field-baseurl">
-              <label for="add-baseurl">Base URL</label>
-              <input id="add-baseurl" type="text" autocomplete="off" spellcheck="false" placeholder="https://api.example.com" />
+              <button type="button" class="add-key-eye" id="add-key-eye">显示</button>
             </div>
           </div>
-
-          <!-- 选完厂商这些就已经填好了，多数人一次都不用打开 -->
-          <details class="auth-adv" id="auth-advanced">
-            <summary>
-              <svg class="auth-adv-chev" width="9" height="9" viewBox="0 0 10 10" fill="none" aria-hidden="true"><path d="M3.5 1L7 5L3.5 9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-              高级：模型映射 · 擅长领域
-            </summary>
-            <div class="form-group" style="margin-top:6px">
-              <div class="add-field" id="add-field-opus">
-                <label for="add-opus">旗舰档 · Opus</label>
-                <input id="add-opus" type="text" autocomplete="off" spellcheck="false" placeholder="旗舰级任务" />
-              </div>
-              <div class="add-field" id="add-field-sonnet">
-                <label for="add-sonnet">均衡档 · Sonnet</label>
-                <input id="add-sonnet" type="text" autocomplete="off" spellcheck="false" placeholder="留空同旗舰档" />
-              </div>
-              <div class="add-field" id="add-field-haiku">
-                <label for="add-haiku">轻量档 · Haiku</label>
-                <input id="add-haiku" type="text" autocomplete="off" spellcheck="false" placeholder="留空同均衡档" />
-              </div>
-              <div class="add-field" id="add-field-goodat">
-                <label for="add-goodat">擅长什么任务（选填）</label>
-                <input id="add-goodat" type="text" autocomplete="off" spellcheck="false" placeholder="留空用默认描述" />
-                <p class="add-hint">跨厂商派发时给主模型看，用来判断什么任务适合交给这个账号。</p>
-              </div>
-            </div>
-          </details>
-
-          <p class="add-error" id="add-error"></p>
-          <div class="add-actions">
-            <button class="add-submit" id="add-submit" type="button">确认添加</button>
+          <div class="add-field hidden" id="add-field-baseurl">
+            <label for="add-baseurl">Base URL</label>
+            <input id="add-baseurl" type="text" autocomplete="off" spellcheck="false" placeholder="https://api.example.com" />
           </div>
+        </div>
+
+        <details class="auth-adv" id="auth-advanced">
+          <summary>
+            <svg class="auth-adv-chev" width="9" height="9" viewBox="0 0 10 10" fill="none" aria-hidden="true"><path d="M3.5 1L7 5L3.5 9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            高级：模型映射 · 擅长领域
+          </summary>
+          <div class="form-group">
+            <div class="add-field" id="add-field-opus">
+              <label for="add-opus">旗舰档 · Opus</label>
+              <input id="add-opus" type="text" autocomplete="off" spellcheck="false" placeholder="旗舰级任务" />
+            </div>
+            <div class="add-field" id="add-field-sonnet">
+              <label for="add-sonnet">均衡档 · Sonnet</label>
+              <input id="add-sonnet" type="text" autocomplete="off" spellcheck="false" placeholder="留空同旗舰档" />
+            </div>
+            <div class="add-field" id="add-field-haiku">
+              <label for="add-haiku">轻量档 · Haiku</label>
+              <input id="add-haiku" type="text" autocomplete="off" spellcheck="false" placeholder="留空同均衡档" />
+            </div>
+            <div class="add-field" id="add-field-goodat">
+              <label for="add-goodat">擅长什么任务（选填）</label>
+              <input id="add-goodat" type="text" autocomplete="off" spellcheck="false" placeholder="留空用默认描述" />
+              <p class="add-hint" style="margin-top:5px">跨厂商派发时给 Fellow 参考，判断什么任务适合交给这个账号。</p>
+            </div>
+          </div>
+        </details>
+
+        <div class="add-test-result" id="add-test-result" aria-live="polite"></div>
+        <p class="add-error" id="add-error"></p>
+        <div class="add-actions" id="auth-form-actions">
+          <button class="add-test-btn" id="add-test-btn" type="button">测试连接</button>
+          <button class="add-submit" id="add-submit" type="button">确认添加</button>
+        </div>
       </div>
     </div>
   </section>
+  <div id="auth-profile-menu" class="auth-popover-menu" role="menu"></div>
   <div id="input-wrap">
     <button id="jump-to-latest" type="button" hidden aria-label="回到最新消息">↓ 回到最新</button>
     <div id="slash-popup" role="listbox" aria-label="输入建议"></div>
@@ -4213,6 +4812,11 @@ details[open]:not(.thinking-active) .thinking-chevron { transform: rotate(90deg)
     </div>
   </div>
 </div>
+
+<dialog id="reply-image-viewer" class="reply-image-viewer" aria-label="图片预览">
+  <button id="reply-image-viewer-close" class="reply-image-viewer-close" type="button" aria-label="关闭大图" title="关闭大图（Esc）" autofocus>×</button>
+  <img id="reply-image-viewer-photo" class="reply-image-viewer-photo" alt="">
+</dialog>
 
 <script src="turn-completion.js?v=2"></script>
 <script>
@@ -4688,6 +5292,13 @@ const _claudeLoginPending = new Map();
 const CLAUDE_LOGIN_WAIT_MS = 3 * 60_000;
 let _codexAuthStatus  = null;
 let _agyAuthStatus    = null;
+let _agyInstalled     = null;
+let _agyInstallUrl    = "https://antigravity.google/download";
+let _codexBinaryAvailable = null;
+let _codexLoginPending = null; // { deadline, mode, authUrl, verificationUrl, userCode }
+let _agyLoginPending   = null; // { deadline }
+let _memberLoginPollTimer = null;
+let _firstRunAuthDismissed = false;
 
 let _dispatchProvidersLoaded = false;
 
@@ -4752,31 +5363,394 @@ async function checkClaudeAuth() {
   renderProfileList(_profileData);
   if (justLoggedIn) {
     setAuthStatus("saved", "已登录");
+    void fetchProfiles();
     if (authDialog.classList.contains("open")) void checkProviderUsageLimits({ silent: true });
   }
 }
 
 async function checkCodexAuth() {
+  const prev = _codexAuthStatus;
   try {
-    const res = await fetch("api/health/codex-auth");
+    const res = await fetch("api/health/codex-auth", { cache: "no-store" });
     const d = await res.json().catch(() => ({}));
     _codexAuthStatus = !!d.authenticated;
+    if (typeof d.binary === "boolean") _codexBinaryAvailable = d.binary;
   } catch {
     _codexAuthStatus = false;
   }
-  renderProfileList(_profileData);
+  const justLoggedIn = _codexAuthStatus === true && (prev === false || Boolean(_codexLoginPending));
+  if (_codexAuthStatus === true && _codexLoginPending) {
+    _codexLoginPending = null;
+  }
+  if (justLoggedIn) {
+    await fetchProfiles();
+    const codexProfile = _profileData?.profiles?.find(p => p.provider === "codex" && !p.hidden);
+    if (codexProfile && !hasAnyReadyProfile({ excludeId: codexProfile.id })) {
+      void activateProfile(codexProfile.id);
+    }
+    setAuthStatus("saved", "ChatGPT 会员已登录");
+    if (authDialog.classList.contains("open")) void checkProviderUsageLimits({ silent: true });
+  } else {
+    renderProfileList(_profileData);
+  }
 }
 
 async function checkAgyAuth() {
+  const prev = _agyAuthStatus;
   try {
-    const res = await fetch("api/health/agy-auth");
+    const res = await fetch("api/health/agy-auth", { cache: "no-store" });
     const d = await res.json().catch(() => ({}));
     _agyAuthStatus = !!d.authenticated;
+    _agyInstalled = typeof d.installed === "boolean" ? d.installed : Boolean(d.binary);
+    if (d.installUrl) _agyInstallUrl = d.installUrl;
   } catch {
     _agyAuthStatus = false;
   }
-  renderProfileList(_profileData);
+  const justLoggedIn = _agyAuthStatus === true && (prev === false || Boolean(_agyLoginPending));
+  if (_agyAuthStatus === true && _agyLoginPending) {
+    _agyLoginPending = null;
+  }
+  if (justLoggedIn) {
+    await fetchProfiles();
+    const agyProfile = _profileData?.profiles?.find(p => p.provider === "antigravity" && !p.hidden);
+    if (agyProfile && !hasAnyReadyProfile({ excludeId: agyProfile.id })) {
+      void activateProfile(agyProfile.id);
+    }
+    setAuthStatus("saved", "Gemini 会员已就绪");
+    if (authDialog.classList.contains("open")) void checkProviderUsageLimits({ silent: true });
+  } else {
+    renderProfileList(_profileData);
+  }
 }
+
+function scheduleMemberLoginPoll() {
+  if (_memberLoginPollTimer) return;
+  _memberLoginPollTimer = setInterval(() => {
+    const now = Date.now();
+    if (_codexLoginPending && _codexLoginPending.deadline <= now) _codexLoginPending = null;
+    if (_agyLoginPending && _agyLoginPending.deadline <= now) _agyLoginPending = null;
+    if (!_codexLoginPending && !_agyLoginPending) {
+      clearInterval(_memberLoginPollTimer);
+      _memberLoginPollTimer = null;
+      renderProfileList(_profileData);
+      return;
+    }
+    if (_codexLoginPending) void checkCodexAuth();
+    if (_agyLoginPending) void checkAgyAuth();
+  }, 3_000);
+}
+
+async function startCodexLogin(mode = "browser", { force = false } = {}) {
+  setAuthStatus("saving", mode === "device" ? "正在获取 ChatGPT 设备码…" : "正在打开 ChatGPT 浏览器登录…", true);
+  try {
+    const res = await fetch("api/codex/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mode, force }),
+    });
+    const d = await res.json().catch(() => ({}));
+    if (d.alreadyAuthenticated) {
+      _codexAuthStatus = true;
+      _codexLoginPending = null;
+      await fetchProfiles();
+      setAuthStatus("saved", "已复用本地 ChatGPT 登录状态");
+      return;
+    }
+    if (!res.ok || (!d.launched && !d.alreadyDone)) {
+      throw new Error(d.error || "启动 ChatGPT 登录失败");
+    }
+    if (d.alreadyDone) {
+      await checkCodexAuth();
+      return;
+    }
+    _codexLoginPending = {
+      deadline: Date.now() + 5 * 60_000,
+      mode: d.mode || mode,
+      authUrl: d.authUrl || null,
+      verificationUrl: d.verificationUrl || d.authUrl || null,
+      userCode: d.userCode || null,
+    };
+    renderProfileList(_profileData);
+    scheduleMemberLoginPoll();
+    if (d.userCode) {
+      try { await navigator.clipboard.writeText(d.userCode); } catch { }
+      setAuthStatus("saved", `设备码 ${d.userCode} 已复制，请在浏览器输入完成登录`, true);
+    } else {
+      setAuthStatus("saved", "请在打开的浏览器中完成 ChatGPT 登录", true);
+    }
+  } catch (err) {
+    setAuthStatus("error", err instanceof Error ? err.message : "启动 ChatGPT 登录失败", true);
+  }
+}
+
+async function startAgyLogin({ force = false } = {}) {
+  setAuthStatus("saving", "正在检查 Gemini（Antigravity）…", true);
+  try {
+    const res = await fetch("api/agy/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ force }),
+    });
+    const d = await res.json().catch(() => ({}));
+    if (d.alreadyAuthenticated) {
+      _agyAuthStatus = true;
+      _agyInstalled = true;
+      _agyLoginPending = null;
+      await fetchProfiles();
+      setAuthStatus("saved", "已复用本地 Gemini 登录状态");
+      return;
+    }
+    if (d.notInstalled) {
+      _agyInstalled = false;
+      if (d.installUrl) _agyInstallUrl = d.installUrl;
+      window.open(_agyInstallUrl, "_blank", "noopener,noreferrer");
+      renderProfileList(_profileData);
+      setAuthStatus("saved", "已打开 Antigravity 下载页，安装完成后点「重新检测」或「去登录」", true);
+      return;
+    }
+    if (!res.ok || !d.launched) {
+      throw new Error(d.error || "启动 Gemini 登录失败");
+    }
+    _agyLoginPending = { deadline: Date.now() + 5 * 60_000 };
+    renderProfileList(_profileData);
+    scheduleMemberLoginPoll();
+    setAuthStatus("saved", "已打开 Antigravity 登录窗口，完成 Google 授权后自动就绪", true);
+  } catch (err) {
+    setAuthStatus("error", err instanceof Error ? err.message : "启动 Gemini 登录失败", true);
+  }
+}
+
+function hasAnyReadyProfile({ excludeId = null } = {}) {
+  const list = _profileData?.profiles || [];
+  return list.some(p => {
+    if (!p || p.hidden || (excludeId && p.id === excludeId)) return false;
+    if (p.provider === "claude") return claudeAuthFor(p)?.authenticated === true;
+    if (p.provider === "codex") return _codexAuthStatus === true && _providerUsageLimits.codex?.status !== "expired";
+    if (p.provider === "antigravity") return _agyAuthStatus === true;
+    return Boolean(p.maskedApiKey);
+  });
+}
+
+function getUnreadyStandardMembers() {
+  const profiles = _profileData?.profiles || [];
+  const items = [];
+
+  // 1. Claude 主号（仅在已检测出未登录且未隐藏时列出）
+  const primaryClaude = profiles.find(p => p.id === "p_claude") || { id: "p_claude", name: "Claude 会员", provider: "claude" };
+  const claudeAuth = claudeAuthFor(primaryClaude);
+  if (!primaryClaude.hidden && claudeAuth?.authenticated === false) {
+    items.push({
+      provider: "claude",
+      profileId: primaryClaude.id,
+      name: primaryClaude.name || "Claude 会员",
+      badge: "本地未登录",
+      desc: _claudeLoginPending.has(primaryClaude.id)
+        ? "正在等待浏览器完成授权，登完自动生效…"
+        : "若本机已登 Claude Code 会自动复用；否则点此直接登录",
+      pending: _claudeLoginPending.has(primaryClaude.id),
+      btnText: _claudeLoginPending.has(primaryClaude.id) ? "等待登录…" : "去登录",
+      action: `login-claude:${primaryClaude.id}`,
+    });
+  }
+  // 额外 Claude 账号未登录的也一并列出
+  for (const p of profiles) {
+    if (isExtraClaudeProfile(p) && !p.hidden && claudeAuthFor(p)?.authenticated === false) {
+      items.push({
+        provider: "claude",
+        profileId: p.id,
+        name: p.name || "Claude 会员",
+        badge: "未登录",
+        desc: _claudeLoginPending.has(p.id) ? "正在等待完成授权…" : "点击登录此 Claude 会员账号",
+        pending: _claudeLoginPending.has(p.id),
+        btnText: _claudeLoginPending.has(p.id) ? "等待登录…" : "去登录",
+        action: `login-claude:${p.id}`,
+      });
+    }
+  }
+
+  // 2. ChatGPT 会员 (Codex) —— 即使尚未在 profiles 中注入，也始终展示登录入口
+  const codexProfile = profiles.find(p => p.provider === "codex");
+  const codexExpired = _codexAuthStatus === true && _providerUsageLimits.codex?.status === "expired";
+  if (!codexProfile?.hidden && (_codexAuthStatus === false || codexExpired)) {
+    items.push({
+      provider: "codex",
+      profileId: codexProfile?.id || "p_codex",
+      name: codexProfile?.name || "ChatGPT 会员",
+      badge: codexExpired ? "登录已失效" : "本地未登录",
+      desc: _codexLoginPending
+        ? (_codexLoginPending.userCode ? `请在浏览器输入设备码 ${_codexLoginPending.userCode}` : "正在等待浏览器完成 ChatGPT 授权…")
+        : "若本机已登 Codex 会自动复用；否则一键浏览器登录（支持设备码）",
+      pending: Boolean(_codexLoginPending),
+      btnText: _codexLoginPending ? "等待登录…" : (codexExpired ? "重新登录" : "浏览器登录"),
+      action: "login-codex",
+      secondaryText: "设备码",
+      secondaryAction: "login-codex-device",
+    });
+  }
+
+  // 3. Gemini 会员 (Antigravity) —— 区分「已装未登录」与「未安装」
+  const agyProfile = profiles.find(p => p.provider === "antigravity");
+  if (!agyProfile?.hidden && _agyAuthStatus === false) {
+    const installed = _agyInstalled === true;
+    items.push({
+      provider: "antigravity",
+      profileId: agyProfile?.id || "p_agy",
+      name: agyProfile?.name || "Gemini（Antigravity）",
+      badge: installed ? "本地未登录" : "需安装 agy",
+      desc: _agyLoginPending
+        ? "请在打开的窗口中完成 Google 授权，完成后自动就绪…"
+        : installed
+          ? "已检测到本机 Antigravity，点此直接登录 Google 账号"
+          : "若本机已装并登录 Antigravity 会自动复用；未安装可一键前往下载",
+      pending: Boolean(_agyLoginPending),
+      btnText: _agyLoginPending ? "等待登录…" : (installed ? "去登录" : "安装并登录"),
+      action: "login-agy",
+      secondaryText: "重新检测",
+      secondaryAction: "recheck-agy",
+    });
+  }
+
+  return items;
+}
+
+function renderCodexPendingBox() {
+  if (!_codexLoginPending) return "";
+  const { authUrl, verificationUrl, userCode } = _codexLoginPending;
+  const targetUrl = verificationUrl || authUrl;
+  return `<div class="auth-codex-box">
+    <div class="auth-codex-box-head">
+      <span>正在等待 ChatGPT 授权…</span>
+      <button type="button" class="auth-hidden-pill" data-member-act="login-codex-device">改用设备码</button>
+    </div>
+    ${userCode ? `<div class="auth-codex-code-row">
+      <span>设备码：</span>
+      <span class="auth-device-code">${escapeHtml(userCode)}</span>
+      <button type="button" class="auth-hidden-pill" data-copy-code="${escapeAttr(userCode)}">复制</button>
+    </div>` : ""}
+    ${targetUrl ? `<div>若浏览器未自动打开，可点击：<a class="auth-codex-link" href="${escapeAttr(targetUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(targetUrl)}</a></div>` : `<div style="color:var(--text-dim)">请在自动弹出的浏览器窗口中登录 ChatGPT，完成后会自动同步。</div>`}
+  </div>`;
+}
+
+function syncFirstRunAuthCard() {
+  if (!messagesEl) return;
+  const existing = messagesEl.querySelector("#first-run-auth-card");
+  const healthReady = _claudeAuthStatus !== null && _codexAuthStatus !== null && _agyAuthStatus !== null;
+  const hasMessages = Array.isArray(messageLog) && messageLog.length > 0;
+  const shouldShow = healthReady && !hasAnyReadyProfile() && !hasMessages && !_firstRunAuthDismissed;
+
+  if (!shouldShow) {
+    existing?.remove();
+    return;
+  }
+
+  const unready = getUnreadyStandardMembers();
+  const rowsHtml = unready.map(item => `
+    <div class="first-run-auth-row">
+      <div class="auth-unready-info">
+        <div class="auth-unready-title">${escapeHtml(item.name)} <span class="auth-vendor">${escapeHtml(item.badge)}</span></div>
+        <div class="auth-unready-desc">${escapeHtml(item.desc)}</div>
+      </div>
+      <div class="auth-unready-actions">
+        <button type="button" class="auth-inline-login-btn" data-member-act="${escapeAttr(item.action)}"${item.pending ? " disabled" : ""}>${escapeHtml(item.btnText)}</button>
+        ${item.secondaryAction ? `<button type="button" class="auth-inline-login-btn ghost" data-member-act="${escapeAttr(item.secondaryAction)}">${escapeHtml(item.secondaryText)}</button>` : ""}
+      </div>
+    </div>
+  `).join("");
+
+  const html = `
+    <div class="first-run-auth-head">
+      <div>
+        <div class="first-run-auth-title">连接一个 AI 账号即可开始</div>
+        <div class="first-run-auth-sub">未检测到本地已登录的会员账号。直接点下方登录即可，已登录过本地 CLI 会自动复用。</div>
+      </div>
+      <button type="button" class="first-run-auth-dismiss" data-first-run-dismiss title="稍后配置" aria-label="关闭引导">✕</button>
+    </div>
+    <div class="first-run-auth-list">${rowsHtml}</div>
+    ${renderCodexPendingBox()}
+    <div class="first-run-auth-foot">
+      <span>支持多账号随时切换</span>
+      <button type="button" class="first-run-api-link" data-first-run-api>或使用 DeepSeek / OpenRouter API 密钥 →</button>
+    </div>
+  `;
+
+  if (existing) {
+    existing.innerHTML = html;
+  } else {
+    const card = document.createElement("div");
+    card.id = "first-run-auth-card";
+    card.className = "first-run-auth-card";
+    card.innerHTML = html;
+    messagesEl.prepend(card);
+  }
+}
+
+function handleMemberAction(act) {
+  if (!act) return false;
+  if (act === "add-claude") {
+    openAccountForm(null, { claudeMember: true });
+    return true;
+  }
+  if (act.startsWith("login-claude:") || act.startsWith("login:")) {
+    const id = act.includes(":") ? act.slice(act.indexOf(":") + 1) : "p_claude";
+    if (authDialog.classList.contains("open")) showListView();
+    void startClaudeLogin(id);
+    return true;
+  }
+  if (act === "login-codex") {
+    void startCodexLogin("browser", { force: _providerUsageLimits.codex?.status === "expired" });
+    return true;
+  }
+  if (act === "login-codex-device") {
+    void startCodexLogin("device", { force: true });
+    return true;
+  }
+  if (act === "login-agy") {
+    void startAgyLogin();
+    return true;
+  }
+  if (act === "recheck-agy" || act === "recheck:antigravity") {
+    setAuthStatus("saving", "正在检测 Antigravity…", true);
+    void checkAgyAuth().then(() => {
+      if (authViewForm.classList.contains("active")) renderMemberPicker();
+      setAuthStatus("saved", _agyAuthStatus ? "Gemini（Antigravity）已就绪" : (_agyInstalled ? "已检测到安装，请点「去登录」" : "尚未检测到 Antigravity"), true);
+    });
+    return true;
+  }
+  if (act === "recheck:codex") {
+    setAuthStatus("saving", "正在检测 ChatGPT（Codex）登录…", true);
+    void checkCodexAuth().then(() => {
+      if (authViewForm.classList.contains("active")) renderMemberPicker();
+      setAuthStatus("saved", _codexAuthStatus ? "ChatGPT 会员已登录" : "仍未检测到本地登录", true);
+    });
+    return true;
+  }
+  return false;
+}
+
+messagesEl?.addEventListener("click", (e) => {
+  const card = e.target.closest("#first-run-auth-card");
+  if (!card) return;
+  if (e.target.closest("[data-first-run-dismiss]")) {
+    _firstRunAuthDismissed = true;
+    card.remove();
+    return;
+  }
+  if (e.target.closest("[data-first-run-api]")) {
+    openAuthDialog();
+    openAccountForm(null, { defaultMode: "api" });
+    return;
+  }
+  const copyBtn = e.target.closest("[data-copy-code]");
+  if (copyBtn) {
+    const code = copyBtn.dataset.copyCode;
+    navigator.clipboard?.writeText(code).then(() => { copyBtn.textContent = "已复制"; setTimeout(() => { copyBtn.textContent = "复制"; }, 1500); }).catch(() => { });
+    return;
+  }
+  const actBtn = e.target.closest("[data-member-act]");
+  if (actBtn) {
+    handleMemberAction(actBtn.dataset.memberAct);
+  }
+});
 
 checkClaudeAuth();
 checkCodexAuth();
@@ -5326,29 +6300,39 @@ function sameClaudeAccountBefore(p, email) {
   }) ?? null;
 }
 
-function renderProviderUsageLimit(p) {
-  const provider = p.provider;
-  // antigravity 有两组配额，接不进这一行，走下面的 renderProviderUsageGroups
-  if (provider !== "claude" && provider !== "codex") return "";
-  const limit = provider === "claude" ? claudeUsageFor(p) : _providerUsageLimits.codex;
-  // 读不到就什么都不显示 —— 以前那个 checking / unavailable 灰药丸只是噪音
-  if (!limit || !limit.available) return "";
-  const windows = renderLimitWindows(limit.fiveHour, limit.week);
-  return windows ? `<span class="auth-limit-summary" aria-label="额度剩余"><span class="auth-limit-summary-label">额度剩余：</span>${windows}</span>` : "";
+function renderQuotaBarRow(label, win, resetFormat = "hm") {
+  if (!win || win.usedPercent == null) return "";
+  const remaining = Math.max(0, Math.min(100, Math.round(win.remainingPercent ?? (100 - win.usedPercent))));
+  const reset = formatLimitReset(win.resetAt, resetFormat);
+  const cls = remaining <= 12 ? " critical" : remaining <= 30 ? " warning" : "";
+  const shortLabel = label === "5h" ? "5小时" : label === "周" ? "7天" : label;
+  const displayLabel = label === "5h" ? "5 小时额度" : label === "周" ? "7 天额度" : shortLabel;
+  const resetHint = reset ? ` · ${reset}后重置` : "";
+  const title = `额度剩余：${displayLabel} ${remaining}%${resetHint}`;
+  return `<span class="auth-quota-row" title="${escapeAttr(title)}">`
+    + `<span class="auth-quota-name">${escapeHtml(displayLabel)}</span>`
+    + `<span class="auth-quota-track"><span class="auth-quota-fill${cls}" style="width:${remaining}%"></span></span>`
+    + `<span class="auth-quota-val${cls}">${remaining}%</span>`
+    + `</span>`;
 }
 
-// Antigravity 专用：状态行下面每组配额一行。每组是各自独立的池子，
-// 合成一个数字会骗人——Gemini 烧光了不影响 Claude/GPT 那组。
-function renderProviderUsageGroups(provider) {
-  if (provider !== "antigravity") return "";
-  const limit = _providerUsageLimits.antigravity;
-  if (!limit?.available || !Array.isArray(limit.groups)) return "";
-  const rows = limit.groups.map((group) => {
-    const windows = renderLimitWindows(group.fiveHour, group.week, true);
-    if (!windows) return "";
-    return `<span class="auth-limit-group"><span class="auth-limit-group-name">${escapeHtml(group.label ?? "")}</span><span>${windows}</span></span>`;
-  }).filter(Boolean);
-  return rows.length ? `<span class="auth-limit-groups" title="额度剩余；悬停数字查看重置时间">${rows.join("")}</span>` : "";
+function renderQuotaBarWindows(fiveHour, week) {
+  return renderQuotaBarRow("5h", fiveHour, "hm") + renderQuotaBarRow("周", week, "dh");
+}
+
+function renderProviderUsageLimit(p) {
+  const provider = p.provider;
+  if (provider !== "claude" && provider !== "codex" && provider !== "antigravity") return "";
+  const limit = provider === "claude" ? claudeUsageFor(p) : _providerUsageLimits[provider];
+  if (!limit?.available) return "";
+
+  let windows = limit;
+  if (provider === "antigravity") {
+    if (!Array.isArray(limit.groups)) return "";
+    windows = limit.groups.find(group => group?.key === "gemini");
+  }
+  const rows = renderQuotaBarWindows(windows?.fiveHour, windows?.week);
+  return rows ? `<span class="auth-quota-list auth-limit-summary" aria-label="额度剩余">${rows}</span>` : "";
 }
 
 async function checkProviderUsageLimits({ silent = false, agyAttempt = 0 } = {}) {
@@ -5494,10 +6478,51 @@ function isProfileFolded(p, activeId) {
   return isMembershipUnavailable(p) && p.id !== activeId;
 }
 
+const ICON_MORE = '<svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="12.5" cy="8" r="1.3"/></svg>';
+const authProfileMenu = document.getElementById("auth-profile-menu");
+const authSegThumb = document.getElementById("auth-seg-thumb");
+const authAutoClosePref = document.getElementById("auth-auto-close-pref");
+let _authTab = "accounts";
+let _authMenuProfileId = null;
+
+function isAutoCloseOnSwitchEnabled() {
+  return localStorage.getItem("inkfellow_auth_auto_close") === "1";
+}
+if (authAutoClosePref) {
+  authAutoClosePref.checked = isAutoCloseOnSwitchEnabled();
+  authAutoClosePref.addEventListener("change", () => {
+    localStorage.setItem("inkfellow_auth_auto_close", authAutoClosePref.checked ? "1" : "0");
+    setAuthStatus("saved", "已更新偏好");
+  });
+}
+
+function closeAuthProfileMenu() {
+  _authMenuProfileId = null;
+  if (authProfileMenu) authProfileMenu.classList.remove("open");
+  authProfileList?.querySelectorAll(".auth-more-btn[aria-expanded='true']").forEach(b => b.setAttribute("aria-expanded", "false"));
+}
+
+function setAuthTab(tab) {
+  _authTab = ["accounts", "channels", "prefs"].includes(tab) ? tab : "accounts";
+  closeAuthProfileMenu();
+  const idx = { accounts: 0, channels: 1, prefs: 2 }[_authTab];
+  if (authSegThumb) authSegThumb.style.transform = `translateX(${idx * 100}%)`;
+  document.querySelectorAll(".auth-seg-btn").forEach(btn => {
+    const on = btn.dataset.authTab === _authTab;
+    btn.classList.toggle("active", on);
+    btn.setAttribute("aria-selected", String(on));
+  });
+  for (const name of ["accounts", "channels", "prefs"]) {
+    document.getElementById(`auth-panel-${name}`)?.classList.toggle("active", name === _authTab);
+  }
+}
+
+document.querySelectorAll(".auth-seg-btn").forEach(btn => {
+  btn.addEventListener("click", () => setAuthTab(btn.dataset.authTab));
+});
+
 function renderProfileList(data, { adopt = false } = {}) {
-  /* 谁说了算：当前对话自己记着的账号 > 本实例的 localStorage 全局默认 > 服务端
-     那份。adopt 是唯一的例外——用户刚在这个面板里点了某个账号，服务端回的就是
-     他选的那个，不该再被上一条记录顶回去。被隐藏的账号不再强行沿用。 */
+  closeAuthProfileMenu();
   const preferredId = adopt ? null : (currentConvProfileId() ?? localStorage.getItem("activeProfileId"));
   const preferredProfile = preferredId ? data.profiles.find(p => p.id === preferredId && !p.hidden) : null;
   if (preferredProfile) {
@@ -5505,88 +6530,101 @@ function renderProfileList(data, { adopt = false } = {}) {
   }
   _profileData = data;
   const visibleCount = data.profiles.filter(p => !p.hidden).length;
+
   const renderProfile = p => {
     const isActive = p.id === data.activeProfileId;
     const st = profileStatus(p);
-    // 名字里已经写了厂商就不再挂一个标签重复说一遍
     const vendor = PROVIDER_LABEL[p.provider] ?? p.provider;
     const showVendor = !String(p.name || "").toLowerCase().includes(vendor.toLowerCase());
-    // Claude 主号固定在那儿；后来加的 Claude 会员账号跟 API 账号一样能改名、能删
     const canEdit   = p.provider !== "claude" || isExtraClaudeProfile(p);
     const canDelete = canEdit;
-    // 任意会员账号（含被封/暂不用的 Claude 主号）都支持一键隐藏，至少保留一个可见账号
     const canHide   = isMembershipProfile(p) && visibleCount > 1;
-    // 额外账号随时可以重登（换号也走这里）；主号只在没登录时给个入口（无终端时后端会返回可复制命令）
     const canLogin  = p.provider === "claude" && (isExtraClaudeProfile(p) || claudeAuthFor(p)?.authenticated === false);
-    const loginLabel = claudeAuthFor(p)?.authenticated ? "重新登录 / 换号" : "登录";
-    const actions = (canEdit || canDelete || canLogin || canHide) ? `
-      <span class="auth-profile-actions">
-        ${canLogin  ? `<span class="auth-profile-login" data-login="${escapeAttr(p.id)}" title="${loginLabel}" aria-label="${loginLabel}" role="button">${ICON_KEY}</span>` : ""}
-        ${canHide   ? `<span class="auth-profile-hide"  data-hide="${escapeAttr(p.id)}"  title="隐藏此账号" aria-label="隐藏此账号" role="button">${ICON_HIDE}</span>` : ""}
-        ${canEdit   ? `<span class="auth-profile-edit"  data-edit="${escapeAttr(p.id)}"  title="编辑" aria-label="编辑" role="button">${ICON_EDIT}</span>` : ""}
-        ${canDelete ? `<span class="auth-profile-del"   data-del="${escapeAttr(p.id)}"   title="删除" aria-label="删除" role="button">${ICON_TRASH}</span>` : ""}
-      </span>` : "";
-    return `<button class="auth-profile-item${isActive ? " active" : ""}" data-id="${escapeAttr(p.id)}" role="option" aria-selected="${isActive}"${st.title ? ` title="${escapeAttr(st.title)}"` : ""}>
+    const hasMenu   = canEdit || canDelete || canLogin || canHide;
+    const quickLoginAct = p.provider === "claude" && claudeAuthFor(p)?.authenticated === false
+      ? `login-claude:${p.id}`
+      : p.provider === "codex" && (_codexAuthStatus === false || _providerUsageLimits.codex?.status === "expired")
+        ? "login-codex"
+        : p.provider === "antigravity" && _agyAuthStatus === false
+          ? "login-agy"
+          : null;
+    return `<div class="auth-profile-item${isActive ? " active" : ""}" data-id="${escapeAttr(p.id)}" role="option" tabindex="0" aria-selected="${isActive}"${st.title ? ` title="${escapeAttr(st.title)}"` : ""}>
       <span class="auth-profile-check" aria-hidden="true">${isActive ? "✓" : ""}</span>
       <span class="auth-profile-info">
         <span class="auth-profile-head">
           <span class="auth-profile-name">${escapeHtml(p.name)}</span>
           ${showVendor ? `<span class="auth-vendor">${escapeHtml(vendor)}</span>` : ""}
+          ${isActive ? `<span class="auth-active-pill">使用中</span>` : ""}
         </span>
         <span class="auth-profile-meta">
           <span class="auth-dot ${st.tone}" aria-hidden="true"></span>
           <span class="auth-status-text">${escapeHtml(st.text)}</span>
         </span>
         ${renderProviderUsageLimit(p)}
-        ${renderProviderUsageGroups(p.provider)}
       </span>
-      ${actions}
-    </button>`;
+      ${quickLoginAct ? `<button type="button" class="auth-inline-login-btn" data-member-act="${escapeAttr(quickLoginAct)}">去登录</button>` : ""}
+      ${hasMenu ? `<button type="button" class="auth-more-btn" data-more="${escapeAttr(p.id)}" aria-expanded="false" title="管理此账号" aria-label="更多操作">${ICON_MORE}</button>` : ""}
+    </div>`;
   };
+
   const allMembers = data.profiles.filter(isMembershipProfile);
-  const foldedMembers = allMembers.filter(p => isProfileFolded(p, data.activeProfileId));
-  const visibleMembers = allMembers.filter(p => !isProfileFolded(p, data.activeProfileId));
+  const hiddenMembers = allMembers.filter(p => Boolean(p.hidden));
+  // 已可用的、正在登录中的或当前激活的展示在主列表；其余未登录会员渠道在下方「可登录的会员账号」区直接提供一键登录
+  const visibleMembers = allMembers.filter(p => !p.hidden && (!isMembershipUnavailable(p) || p.id === data.activeProfileId || _claudeLoginPending.has(p.id)));
+  const visibleIds = new Set(visibleMembers.map(p => p.id));
+  const unreadyChannels = getUnreadyStandardMembers().filter(item => !visibleIds.has(item.profileId));
   const apiProfiles = data.profiles.filter(p => !isMembershipProfile(p));
   const groups = [
-    { id: "membership", label: "会员账号", hint: "通过账号登录，使用对应会员额度", profiles: visibleMembers },
-    { id: "api", label: "API 账号", hint: "使用 API 密钥，按 API 用量计费", profiles: apiProfiles },
+    { id: "membership", label: "会员账号", hint: "本地已登录自动复用", profiles: visibleMembers },
+    { id: "api", label: "API 账号", hint: "按 API 用量计费", profiles: apiProfiles },
   ];
-  const renderFoldedRow = p => {
+
+  const renderHiddenRow = p => {
     const st = profileStatus(p);
-    const reason = p.hidden ? "已隐藏" : st.text;
-    const canLogin = p.provider === "claude";
-    const canEdit = p.provider !== "claude" || isExtraClaudeProfile(p);
-    const canDelete = canEdit && (p.hidden || visibleCount > 1);
     return `<div class="auth-hidden-row" data-hidden-id="${escapeAttr(p.id)}">
       <span class="auth-hidden-info">
         <span class="auth-hidden-name">${escapeHtml(p.name)}</span>
-        <span class="auth-hidden-reason">${escapeHtml(reason)}</span>
+        <span class="auth-hidden-reason">${escapeHtml(st.text)}</span>
       </span>
       <span class="auth-hidden-actions">
-        ${p.hidden
-          ? `<button type="button" class="auth-hidden-pill auth-profile-unhide" data-unhide="${escapeAttr(p.id)}">恢复</button>`
-          : `${canLogin ? `<button type="button" class="auth-hidden-pill auth-profile-login" data-login="${escapeAttr(p.id)}">登录</button>` : ""}${visibleCount > 1 ? `<button type="button" class="auth-hidden-pill auth-profile-hide" data-hide="${escapeAttr(p.id)}">隐藏</button>` : ""}`}
-        ${canEdit ? `<button type="button" class="auth-hidden-pill auth-profile-edit" data-edit="${escapeAttr(p.id)}">编辑</button>` : ""}
-        ${canDelete ? `<button type="button" class="auth-hidden-pill auth-profile-del" data-del="${escapeAttr(p.id)}">删除</button>` : ""}
+        <button type="button" class="auth-hidden-pill auth-profile-unhide" data-unhide="${escapeAttr(p.id)}">恢复显示</button>
       </span>
     </div>`;
   };
-  const disclosureLabel = foldedMembers.length > 0
-    ? `已隐藏或未登录的会员账号 (${foldedMembers.length})`
-    : "更多会员渠道";
-  const disclosureHtml = `
+
+  const hiddenHtml = hiddenMembers.length > 0 ? `
     <div class="auth-hidden-section">
       <button type="button" class="auth-hidden-toggle" aria-expanded="${_hiddenMembersExpanded}">
-        <span>${disclosureLabel}</span>
+        <span>已隐藏账号 (${hiddenMembers.length})</span>
         <svg class="auth-hidden-chevron" width="10" height="10" viewBox="0 0 10 10" fill="none" aria-hidden="true"><path d="M3.2 2L6.8 5L3.2 8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </button>
-      ${_hiddenMembersExpanded ? `
-        <div class="auth-hidden-list">
-          ${foldedMembers.map(renderFoldedRow).join("")}
-          <button type="button" class="auth-hidden-add-claude">+ 添加 Claude 会员账号</button>
-        </div>` : ""}
-    </div>`;
-  authProfileList.innerHTML = groups.filter(group => group.profiles.length).map(group => `
+      ${_hiddenMembersExpanded ? `<div class="auth-hidden-list">${hiddenMembers.map(renderHiddenRow).join("")}</div>` : ""}
+    </div>` : "";
+
+  const unreadyHtml = (unreadyChannels.length > 0 || _codexLoginPending) ? `
+    <div class="auth-profile-group" role="group" aria-label="可登录的会员账号">
+      <div class="auth-group-heading">
+        <span class="auth-group-title">未登录会员通道</span>
+        <span class="auth-group-hint">点击即可直接登录</span>
+      </div>
+      <div class="auth-unready-list">
+        ${unreadyChannels.map(item => `
+          <div class="auth-unready-card">
+            <div class="auth-unready-info">
+              <div class="auth-unready-title">${escapeHtml(item.name)} <span class="auth-vendor">${escapeHtml(item.badge)}</span></div>
+              <div class="auth-unready-desc">${escapeHtml(item.desc)}</div>
+            </div>
+            <div class="auth-unready-actions">
+              <button type="button" class="auth-inline-login-btn" data-member-act="${escapeAttr(item.action)}"${item.pending ? " disabled" : ""}>${escapeHtml(item.btnText)}</button>
+              ${item.secondaryAction ? `<button type="button" class="auth-inline-login-btn ghost" data-member-act="${escapeAttr(item.secondaryAction)}">${escapeHtml(item.secondaryText)}</button>` : ""}
+            </div>
+          </div>
+        `).join("")}
+        ${renderCodexPendingBox()}
+      </div>
+    </div>` : "";
+
+  const renderedGroups = groups.filter(group => group.profiles.length).map(group => `
     <div class="auth-profile-group" role="group" aria-labelledby="auth-group-${group.id}">
       <div class="auth-group-heading">
         <span class="auth-group-title" id="auth-group-${group.id}">${group.label}</span>
@@ -5594,10 +6632,77 @@ function renderProfileList(data, { adopt = false } = {}) {
       </div>
       ${group.profiles.map(renderProfile).join("")}
     </div>
-  `).join("") + disclosureHtml;
+  `).join("");
+
+  authProfileList.innerHTML = (renderedGroups || `<p class="add-hint" style="padding:8px 4px">暂无已登录账号，可直接登录下方会员或点击右上角「添加账号」。</p>`) + unreadyHtml + hiddenHtml;
+  if (authViewForm.classList.contains("active") && !_editingProfileId && _addMode === "member") {
+    renderMemberPicker();
+  }
   renderModelOptions(getActiveProfile());
   requestSkillRefresh();
   void fetchDispatchProviders();
+  syncFirstRunAuthCard();
+}
+
+function openAuthProfileMenu(profileId, anchorEl) {
+  const p = _profileData?.profiles?.find(x => x.id === profileId);
+  if (!p || !authProfileMenu) return;
+  const visibleCount = _profileData.profiles.filter(x => !x.hidden).length;
+  const canEdit   = p.provider !== "claude" || isExtraClaudeProfile(p);
+  const canDelete = canEdit;
+  const canHide   = isMembershipProfile(p) && visibleCount > 1;
+  const canLogin  = p.provider === "claude" && (isExtraClaudeProfile(p) || claudeAuthFor(p)?.authenticated === false);
+  const loginLabel = claudeAuthFor(p)?.authenticated ? "重新登录 / 换号" : "登录此账号";
+
+  let deleteArmed = false;
+  let disarmTimer = null;
+  _authMenuProfileId = profileId;
+
+  const paintMenu = () => {
+    const items = [];
+    if (canEdit) items.push(`<button type="button" class="auth-menu-item" data-menu-act="edit">编辑名称与配置</button>`);
+    if (canLogin) items.push(`<button type="button" class="auth-menu-item" data-menu-act="login">${loginLabel}</button>`);
+    if (canHide) items.push(`<button type="button" class="auth-menu-item" data-menu-act="hide">隐藏此账号</button>`);
+    if (canDelete) {
+      if (items.length) items.push(`<div class="auth-menu-sep"></div>`);
+      items.push(`<button type="button" class="auth-menu-item danger${deleteArmed ? " confirming" : ""}" data-menu-act="delete">${deleteArmed ? "再次点击确认删除" : "删除账号"}</button>`);
+    }
+    authProfileMenu.innerHTML = items.join("");
+  };
+
+  paintMenu();
+  authProfileMenu.classList.add("open");
+  const rect = anchorEl.getBoundingClientRect();
+  const mw = authProfileMenu.offsetWidth || 168;
+  const mh = authProfileMenu.offsetHeight || 120;
+  const left = Math.max(12, Math.min(window.innerWidth - mw - 12, rect.right - mw));
+  const top = rect.bottom + mh + 12 > window.innerHeight ? Math.max(12, rect.top - mh - 6) : rect.bottom + 6;
+  authProfileMenu.style.left = `${left}px`;
+  authProfileMenu.style.top = `${top}px`;
+  anchorEl.setAttribute("aria-expanded", "true");
+
+  authProfileMenu.onclick = (ev) => {
+    ev.stopPropagation();
+    const act = ev.target.closest(".auth-menu-item")?.dataset.menuAct;
+    if (!act) return;
+    if (act === "edit") { closeAuthProfileMenu(); openAccountForm(p); return; }
+    if (act === "login") { closeAuthProfileMenu(); void startClaudeLogin(p.id); return; }
+    if (act === "hide") { closeAuthProfileMenu(); void setProfileHidden(p.id, true); return; }
+    if (act === "delete") {
+      if (!deleteArmed) {
+        deleteArmed = true;
+        paintMenu();
+        clearTimeout(disarmTimer);
+        disarmTimer = setTimeout(() => {
+          if (_authMenuProfileId === profileId) { deleteArmed = false; paintMenu(); }
+        }, 3500);
+        return;
+      }
+      clearTimeout(disarmTimer);
+      closeAuthProfileMenu();
+      void deleteProfile(p.id);
+    }
+  };
 }
 
 // ── Activate / delete ─────────────────────────────────────
@@ -5651,7 +6756,7 @@ async function activateProfile(id) {
     applyConversationProfile(d.data, owner, id, effort);
     if (originalProfileId !== id) resetProviderSession(owner);
     setAuthStatus("saved", "已切换");
-    setTimeout(closeAuthDialog, 600);
+    if (isAutoCloseOnSwitchEnabled()) setTimeout(closeAuthDialog, 500);
   } catch (err) { if (profileActivationVersions.get(owner) === version) setAuthStatus("error", err instanceof Error ? err.message : "切换失败"); }
 }
 
@@ -5737,6 +6842,84 @@ const DEFAULT_GOOD_AT = {
 let _addProvider = "anthropic";
 let _editingProfileId = null;  // null = add mode; string = edit mode (profile id)
 let _addingClaudeMember = false;
+let _addMode = "api";          // "member" | "api"（新增模式下二选一）
+
+const authModeSwitch = document.getElementById("auth-mode-switch");
+const authMemberPicker = document.getElementById("auth-member-picker");
+const authFormMainGroup = document.getElementById("auth-form-main-group");
+const authAdvancedEl = document.getElementById("auth-advanced");
+const authFormActions = document.getElementById("auth-form-actions");
+const addTestBtn = document.getElementById("add-test-btn");
+const addTestResultEl = document.getElementById("add-test-result");
+const addKeyEyeBtn = document.getElementById("add-key-eye");
+
+addKeyEyeBtn?.addEventListener("click", () => {
+  const show = addKeyInput.type === "password";
+  addKeyInput.type = show ? "text" : "password";
+  addKeyEyeBtn.textContent = show ? "隐藏" : "显示";
+});
+
+function renderMemberPicker() {
+  if (!authMemberPicker || !_profileData) return;
+  const unready = getUnreadyStandardMembers();
+  const cards = [];
+  for (const item of unready) {
+    cards.push(`<div class="auth-member-option">
+      <div class="auth-member-opt-info">
+        <div class="auth-member-opt-name">${escapeHtml(item.name)} <span class="auth-vendor">${escapeHtml(item.badge)}</span></div>
+        <div class="auth-member-opt-desc">${escapeHtml(item.desc)}</div>
+      </div>
+      <div class="auth-unready-actions">
+        <button type="button" class="auth-add-inline-btn" data-member-act="${escapeAttr(item.action)}"${item.pending ? " disabled" : ""}>${escapeHtml(item.btnText)}</button>
+        ${item.secondaryAction ? `<button type="button" class="auth-hidden-pill" data-member-act="${escapeAttr(item.secondaryAction)}">${escapeHtml(item.secondaryText)}</button>` : ""}
+      </div>
+    </div>`);
+  }
+  cards.push(`<div class="auth-member-option">
+    <div class="auth-member-opt-info">
+      <div class="auth-member-opt-name">添加 Claude 会员账号 <span class="auth-vendor">多号轮换</span></div>
+      <div class="auth-member-opt-desc">额度与主号分开算，用完一键切换。技能、设置与记忆共用。</div>
+    </div>
+    <button type="button" class="auth-add-inline-btn" data-member-act="add-claude">添加并登录</button>
+  </div>`);
+  if (_codexLoginPending) cards.push(renderCodexPendingBox());
+  authMemberPicker.innerHTML = cards.join("");
+}
+
+authMemberPicker?.addEventListener("click", (e) => {
+  const copyBtn = e.target.closest("[data-copy-code]");
+  if (copyBtn) {
+    const code = copyBtn.dataset.copyCode;
+    navigator.clipboard?.writeText(code).then(() => { copyBtn.textContent = "已复制"; setTimeout(() => { copyBtn.textContent = "复制"; }, 1500); }).catch(() => { });
+    return;
+  }
+  const act = e.target.closest("[data-member-act]")?.dataset.memberAct;
+  handleMemberAction(act);
+});
+
+function setAddMode(mode) {
+  _addMode = mode === "member" ? "member" : "api";
+  authModeSwitch?.querySelectorAll(".auth-mode-card").forEach(c => {
+    c.classList.toggle("active", c.dataset.addMode === _addMode);
+  });
+  const showPicker = !_editingProfileId && !_addingClaudeMember && _addMode === "member";
+  authMemberPicker?.classList.toggle("hidden", !showPicker);
+  authFormMainGroup?.classList.toggle("hidden", showPicker);
+  authAdvancedEl?.classList.toggle("hidden", showPicker);
+  authFormActions?.classList.toggle("hidden", showPicker);
+  document.getElementById("auth-form-hint")?.classList.toggle("hidden", showPicker);
+  if (addTestResultEl) { addTestResultEl.textContent = ""; addTestResultEl.className = "add-test-result"; }
+  addErrorEl.textContent = "";
+  if (showPicker) renderMemberPicker();
+  else setTimeout(() => addNameInput.focus(), 120);
+}
+
+authModeSwitch?.addEventListener("click", (e) => {
+  const card = e.target.closest(".auth-mode-card");
+  if (!card) return;
+  _addingClaudeMember = false;
+  setAddMode(card.dataset.addMode);
+});
 
 function setAddProvider(value) {
   _addProvider = value;
@@ -5747,7 +6930,6 @@ function setAddProvider(value) {
   addHaikuInput.value  = p.haikuModel;
   addKeyInput.placeholder = p.keyPlaceholder;
   addBaseUrlInput.value = p.baseUrl;
-  // 擅长领域是账号维度的描述，换厂商时清空；placeholder 提示留空会落到什么默认值
   addGoodAtInput.value = "";
   addGoodAtInput.placeholder = DEFAULT_GOOD_AT[value] || DEFAULT_GOOD_AT.custom;
   const isCustom = value === "custom";
@@ -5765,6 +6947,7 @@ function showListView() {
 }
 
 function showFormView() {
+  closeAuthProfileMenu();
   authViewList.classList.remove("active");
   authViewForm.classList.add("active");
 }
@@ -5772,14 +6955,20 @@ function showFormView() {
 const CLAUDE_MEMBER_ADD_HINT = "再登一个 Claude 会员，额度跟主号分开算，用完一个切另一个。添加后会弹出终端窗口并打开浏览器登录页："
   + "先在浏览器里切到要加的那个号（或把终端里的登录链接复制到无痕窗口打开），再点授权。技能、插件、设置和记忆跟主号共用。";
 
-// openAccountForm: pass null/undefined to add, or a profile object to edit.
-// claudeMember：添加的是 Claude 会员账号（登录拿额度，不填密钥）
-function openAccountForm(existingProfile, { claudeMember = false } = {}) {
+function openAccountForm(existingProfile, { claudeMember = false, defaultMode = "member" } = {}) {
   _editingProfileId = existingProfile ? existingProfile.id : null;
   _addingClaudeMember = !existingProfile && claudeMember;
   showFormView();
   addErrorEl.textContent = "";
+  if (addTestResultEl) { addTestResultEl.textContent = ""; addTestResultEl.className = "add-test-result"; }
+  addKeyInput.type = "password";
+  if (addKeyEyeBtn) addKeyEyeBtn.textContent = "显示";
+
   const membership = (existingProfile && isMembershipProfile(existingProfile)) || _addingClaudeMember;
+  const showModeSwitch = !existingProfile && !_addingClaudeMember;
+  authModeSwitch?.classList.toggle("hidden", !showModeSwitch);
+  addTestBtn?.classList.toggle("hidden", !!membership);
+
   document.getElementById("auth-form-hint").textContent = _addingClaudeMember
     ? CLAUDE_MEMBER_ADD_HINT
     : membership
@@ -5790,28 +6979,25 @@ function openAccountForm(existingProfile, { claudeMember = false } = {}) {
   }
 
   if (existingProfile) {
-    // Edit mode
-    authFormTitle.textContent = membership ? "编辑会员账号" : "编辑 API 账号";
+    authFormTitle.textContent = `编辑「${existingProfile.name || "账号"}」`;
     addProviderWrap.style.display = "none";
-    addSubmitBtn.textContent = "保存";
+    addSubmitBtn.textContent = "保存修改";
     const provider = existingProfile.provider;
     _addProvider = provider;
     addNameInput.value   = existingProfile.name || "";
-    addKeyInput.value    = "";  // masked — leave blank to keep existing
-    addKeyInput.placeholder = "留空则保留原 Key";
+    addKeyInput.value    = "";
+    addKeyInput.placeholder = "留空则保留原密钥";
     addOpusInput.value   = existingProfile.opusModel   || "";
     addSonnetInput.value = existingProfile.sonnetModel || "";
     addHaikuInput.value  = existingProfile.haikuModel  || "";
     const baseUrl = existingProfile.baseUrl || (ADD_PRESETS[provider]?.baseUrl ?? "");
     addBaseUrlInput.value = baseUrl;
-    // 后端会把留空的 goodAt 填成 provider 默认值；这里认出默认值就仍留空，
-    // 免得用户一保存就把默认描述固化成自定义值
     const defaultGoodAt = DEFAULT_GOOD_AT[provider] || DEFAULT_GOOD_AT.custom;
     const savedGoodAt = existingProfile.goodAt || "";
     addGoodAtInput.value = savedGoodAt === defaultGoodAt ? "" : savedGoodAt;
     addGoodAtInput.placeholder = defaultGoodAt;
-    const isCustom = provider === "custom";
-    addFieldBaseUrl.classList.toggle("hidden", !isCustom);
+    addFieldBaseUrl.classList.toggle("hidden", provider !== "custom");
+    setAddMode("api");
   } else if (_addingClaudeMember) {
     authFormTitle.textContent = "添加 Claude 会员账号";
     addProviderWrap.style.display = "none";
@@ -5823,21 +7009,58 @@ function openAccountForm(existingProfile, { claudeMember = false } = {}) {
     for (const input of [addOpusInput, addSonnetInput, addHaikuInput, addBaseUrlInput, addGoodAtInput]) input.value = "";
     addGoodAtInput.placeholder = DEFAULT_GOOD_AT.claude;
     addFieldBaseUrl.classList.add("hidden");
+    setAddMode("api");
   } else {
-    // Add mode
-    authFormTitle.textContent = "添加 API 账号";
+    authFormTitle.textContent = "添加账号";
     addProviderWrap.style.display = "";
     addSubmitBtn.textContent = "确认添加";
     setAddProvider("anthropic");
-    addNameInput.value   = "";
-    addKeyInput.value    = "";
+    addNameInput.value = "";
+    addKeyInput.value = "";
+    setAddMode(defaultMode);
   }
-  setTimeout(() => addNameInput.focus(), 300);
 }
 
-addToggleBtn.addEventListener("click", () => openAccountForm(null));
+addToggleBtn.addEventListener("click", () => openAccountForm(null, { defaultMode: "member" }));
 document.getElementById("auth-add-claude")?.addEventListener("click", () => openAccountForm(null, { claudeMember: true }));
 authBackBtn.addEventListener("click", showListView);
+document.getElementById("auth-form-close")?.addEventListener("click", closeAuthDialog);
+
+addTestBtn?.addEventListener("click", async () => {
+  const provider = _addProvider;
+  const apiKey = addKeyInput.value.trim();
+  const preset = ADD_PRESETS[provider] ?? ADD_PRESETS.custom;
+  const baseUrl = provider === "custom" ? addBaseUrlInput.value.trim() : (preset.baseUrl ?? "");
+  const model = addSonnetInput.value.trim() || addOpusInput.value.trim() || preset.sonnetModel || preset.opusModel || "";
+  if (!_editingProfileId && !apiKey) {
+    addTestResultEl.className = "add-test-result err";
+    addTestResultEl.textContent = "请先填写 API 密钥再测试连接";
+    return;
+  }
+  addTestBtn.disabled = true;
+  addTestResultEl.className = "add-test-result testing";
+  addTestResultEl.textContent = "正在测试连通性…";
+  try {
+    const res = await fetch("api/auth-profile/test", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ profileId: _editingProfileId, provider, apiKey, baseUrl, model }),
+    });
+    const d = await res.json().catch(() => ({}));
+    if (d.ok) {
+      addTestResultEl.className = "add-test-result ok";
+      addTestResultEl.textContent = `✓ 连接正常 · ${d.latencyMs}ms（${d.model}）`;
+    } else {
+      addTestResultEl.className = "add-test-result err";
+      addTestResultEl.textContent = `连接失败：${d.error || "未知错误"}`;
+    }
+  } catch (err) {
+    addTestResultEl.className = "add-test-result err";
+    addTestResultEl.textContent = `测试失败：${err instanceof Error ? err.message : String(err)}`;
+  } finally {
+    addTestBtn.disabled = false;
+  }
+});
 
 /* 新加的 Claude 会员账号不切过去（还没登录，切过去下一条就报错），也就不动当前对话的
    会话；加完直接拉起登录，登上之后用户自己点它切换。 */
@@ -5875,8 +7098,8 @@ function scheduleClaudeLoginPoll() {
       renderProfileList(_profileData);
       return;
     }
-    // 面板关着就不白查，下次打开面板本来就会查一遍
-    if (authDialog.classList.contains("open")) void checkClaudeAuth();
+    // 设置面板或首次登录引导卡可见时持续轮询，登完立刻生效
+    if (authDialog.classList.contains("open") || messagesEl?.querySelector("#first-run-auth-card")) void checkClaudeAuth();
   }, 3_000);
 }
 
@@ -5959,6 +7182,28 @@ addSubmitBtn.addEventListener("click", async () => {
 
 // ── Profile list click delegation ─────────────────────────
 authProfileList.addEventListener("click", (e) => {
+  const copyBtn = e.target.closest("[data-copy-code]");
+  if (copyBtn) {
+    e.stopPropagation();
+    const code = copyBtn.dataset.copyCode;
+    navigator.clipboard?.writeText(code).then(() => { copyBtn.textContent = "已复制"; setTimeout(() => { copyBtn.textContent = "复制"; }, 1500); }).catch(() => { });
+    return;
+  }
+  const memberActBtn = e.target.closest("[data-member-act]");
+  if (memberActBtn) {
+    e.stopPropagation();
+    handleMemberAction(memberActBtn.dataset.memberAct);
+    return;
+  }
+  const moreBtn = e.target.closest(".auth-more-btn");
+  if (moreBtn) {
+    e.stopPropagation();
+    const id = moreBtn.dataset.more;
+    const wasOpen = _authMenuProfileId === id && authProfileMenu?.classList.contains("open");
+    closeAuthProfileMenu();
+    if (!wasOpen) openAuthProfileMenu(id, moreBtn);
+    return;
+  }
   const toggleBtn = e.target.closest(".auth-hidden-toggle");
   if (toggleBtn) {
     e.stopPropagation();
@@ -5966,27 +7211,17 @@ authProfileList.addEventListener("click", (e) => {
     renderProfileList(_profileData);
     return;
   }
-  const addClaudeBtn = e.target.closest(".auth-hidden-add-claude");
-  if (addClaudeBtn) { e.stopPropagation(); openAccountForm(null, { claudeMember: true }); return; }
-  const hideBtn = e.target.closest(".auth-profile-hide");
-  if (hideBtn) { e.stopPropagation(); void setProfileHidden(hideBtn.dataset.hide, true); return; }
   const unhideBtn = e.target.closest(".auth-profile-unhide");
   if (unhideBtn) { e.stopPropagation(); void setProfileHidden(unhideBtn.dataset.unhide, false); return; }
-  const loginBtn = e.target.closest(".auth-profile-login");
-  if (loginBtn) { e.stopPropagation(); void startClaudeLogin(loginBtn.dataset.login); return; }
-  const editBtn = e.target.closest(".auth-profile-edit");
-  if (editBtn) {
-    e.stopPropagation();
-    const id = editBtn.dataset.edit;
-    const profile = _profileData?.profiles.find(p => p.id === id);
-    if (profile) openAccountForm(profile);
-    return;
-  }
-  const delBtn = e.target.closest(".auth-profile-del");
-  if (delBtn) { e.stopPropagation(); void deleteProfile(delBtn.dataset.del); return; }
   const item = e.target.closest(".auth-profile-item");
   if (item?.dataset.id && item.dataset.id !== _profileData.activeProfileId) {
+    closeAuthProfileMenu();
     void activateProfile(item.dataset.id);
+  }
+});
+document.addEventListener("click", (e) => {
+  if (!e.target.closest("#auth-profile-menu") && !e.target.closest(".auth-more-btn")) {
+    closeAuthProfileMenu();
   }
 });
 
@@ -6021,6 +7256,8 @@ function openAuthDialog() {
 
 function closeAuthDialog() {
   _hiddenMembersExpanded = false;
+  closeAuthProfileMenu();
+  resetWechatDisconnectConfirm();
   authDialog.classList.remove("open");
   authBackdrop.classList.remove("open");
   stopUsageLimitPolling();
@@ -6035,36 +7272,65 @@ document.getElementById("auth-close").addEventListener("click", closeAuthDialog)
 authBackdrop.addEventListener("click", closeAuthDialog);
 void fetchProfiles();
 
-// ── WeChat Controller (Browser Scan handler) ──────────────────
+// ── WeChat Controller (Local SVG QR + 3-card notify picker + inline confirm) ──
 let wechatPollInterval = null;
 let currentWechatSessionKey = null;
+let _wechatDisconnectArmed = false;
+let _wechatDisconnectTimer = null;
 
 function setWechatStatus(tone, text) {
   document.getElementById("wechat-status-text").innerHTML =
     `<span class="auth-dot${tone ? " " + tone : ""}" aria-hidden="true"></span><span class="auth-status-text">${escapeHtml(text)}</span>`;
 }
 
+function resetWechatDisconnectConfirm() {
+  _wechatDisconnectArmed = false;
+  clearTimeout(_wechatDisconnectTimer);
+  const actionBtn = document.getElementById("wechat-action-btn");
+  if (actionBtn && actionBtn.classList.contains("danger")) {
+    actionBtn.classList.remove("confirming");
+    actionBtn.textContent = "断开";
+  }
+}
+
+function syncWechatNotifyCards(mode) {
+  const select = document.getElementById("wechat-notify-mode");
+  if (select) select.value = mode;
+  document.querySelectorAll("#wechat-notify-cards .wechat-radio-card").forEach(btn => {
+    const on = btn.dataset.wxNotify === mode;
+    btn.classList.toggle("active", on);
+    const check = btn.querySelector(".auth-profile-check");
+    if (check) check.textContent = on ? "✓" : "";
+  });
+}
+
 async function checkWechatStatus() {
   const actionBtn = document.getElementById("wechat-action-btn");
   const qrArea = document.getElementById("wechat-qr-area");
   const settingsArea = document.getElementById("wechat-settings-area");
-  const notifySelect = document.getElementById("wechat-notify-mode");
+  const tabDot = document.getElementById("wechat-tab-dot");
+  const botIdLabel = document.getElementById("wechat-bot-id-label");
+  resetWechatDisconnectConfirm();
   try {
     const res = await fetch("api/wechat/status");
     const data = await res.json();
     if (data.connected) {
-      setWechatStatus("ok", `已连接${data.botId ? ` · ${data.botId}` : ""}`);
+      setWechatStatus("ok", "已连接 · 与桌面端共享 Fellow 记忆与模型");
       actionBtn.textContent = "断开";
       actionBtn.classList.add("danger");
       qrArea.style.display = "none";
       if (settingsArea) settingsArea.style.display = "flex";
-      if (notifySelect && data.notifyTicketsMode) notifySelect.value = data.notifyTicketsMode;
+      if (tabDot) tabDot.hidden = false;
+      if (botIdLabel) botIdLabel.textContent = data.botId ? String(data.botId) : "";
+      syncWechatNotifyCards(data.notifyTicketsMode || "wechat");
       stopWechatPolling();
     } else {
-      setWechatStatus("", "未连接 · 连上后可在微信里直接和 Fellow 对话");
+      setWechatStatus("", "未连接 · 绑定后可在微信直接与 Fellow 对话");
       actionBtn.textContent = "连接";
       actionBtn.classList.remove("danger");
       if (settingsArea) settingsArea.style.display = "none";
+      if (tabDot) tabDot.hidden = true;
+      if (botIdLabel) botIdLabel.textContent = "";
     }
   } catch (err) {
     console.error("Failed to fetch WeChat status", err);
@@ -6072,10 +7338,11 @@ async function checkWechatStatus() {
   }
 }
 
-document.getElementById("wechat-notify-mode")?.addEventListener("change", async (e) => {
-  const select = e.currentTarget;
-  const mode = select.value;
-  select.disabled = true;
+async function saveWechatNotifyMode(mode) {
+  const select = document.getElementById("wechat-notify-mode");
+  const prev = select?.value || "wechat";
+  syncWechatNotifyCards(mode);
+  if (select) select.disabled = true;
   try {
     const res = await agentApiFetch("api/wechat/settings", {
       method: "PATCH",
@@ -6084,13 +7351,24 @@ document.getElementById("wechat-notify-mode")?.addEventListener("change", async 
     });
     const data = await res.json();
     if (!res.ok || data?.ok === false) throw new Error(data?.error || "保存微信推送设置失败");
-    if (data.notifyTicketsMode) select.value = data.notifyTicketsMode;
+    if (data.notifyTicketsMode) syncWechatNotifyCards(data.notifyTicketsMode);
+    setAuthStatus("saved", "已保存推送设置");
   } catch (err) {
-    showInlineError(err?.message || "保存微信推送设置失败");
+    syncWechatNotifyCards(prev);
+    setAuthStatus("error", err?.message || "保存失败");
     void checkWechatStatus();
   } finally {
-    select.disabled = false;
+    if (select) select.disabled = false;
   }
+}
+
+document.getElementById("wechat-notify-mode")?.addEventListener("change", (e) => {
+  void saveWechatNotifyMode(e.currentTarget.value);
+});
+document.getElementById("wechat-notify-cards")?.addEventListener("click", (e) => {
+  const card = e.target.closest(".wechat-radio-card");
+  if (!card?.dataset.wxNotify) return;
+  void saveWechatNotifyMode(card.dataset.wxNotify);
 });
 
 function stopWechatPolling() {
@@ -6115,13 +7393,12 @@ async function startWechatLogin() {
     if (!data.ok) throw new Error(data.error);
 
     currentWechatSessionKey = data.sessionKey;
-    // 二维码是第三方服务画的，离线/被墙时会静默变成一个碎图，得说人话
-    qrImg.onerror = () => setWechatStatus("err", "二维码加载失败 · 检查网络");
-    qrImg.src = "https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=" + encodeURIComponent(data.qrcodeUrl);
+    qrImg.onerror = () => setWechatStatus("err", "二维码加载失败 · 请重试");
+    qrImg.src = data.qrcodeSvgDataUrl
+      || ("https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=" + encodeURIComponent(data.qrcodeUrl));
     qrArea.style.display = "flex";
     setWechatStatus("warn", "等待扫码");
 
-    // Poll status every 2 seconds
     wechatPollInterval = setInterval(pollWechatStatus, 2000);
   } catch (err) {
     setWechatStatus("err", `二维码生成失败：${err.message}`);
@@ -6150,6 +7427,7 @@ async function pollWechatStatus(verifyCode = "") {
         break;
       case "confirmed":
         setWechatStatus("ok", "连接成功");
+        setAuthStatus("saved", "微信已连接");
         stopWechatPolling();
         setTimeout(checkWechatStatus, 1000);
         break;
@@ -6173,12 +7451,23 @@ async function pollWechatStatus(verifyCode = "") {
 document.getElementById("wechat-action-btn").addEventListener("click", async (e) => {
   const btn = e.currentTarget;
   if (btn.classList.contains("danger")) {
-    if (!confirm("确认断开此实例的微信连接吗？这会停止微信端的消息助手回复。")) return;
+    if (!_wechatDisconnectArmed) {
+      _wechatDisconnectArmed = true;
+      btn.classList.add("confirming");
+      btn.textContent = "确认断开？";
+      clearTimeout(_wechatDisconnectTimer);
+      _wechatDisconnectTimer = setTimeout(resetWechatDisconnectConfirm, 3500);
+      return;
+    }
+    resetWechatDisconnectConfirm();
+    setAuthStatus("saving", "正在断开微信…");
     try {
-      await fetch("api/wechat/logout", { method: "POST" });
-      checkWechatStatus();
+      const res = await fetch("api/wechat/logout", { method: "POST" });
+      if (!res.ok) throw new Error("断开请求失败");
+      await checkWechatStatus();
+      setAuthStatus("saved", "已断开微信");
     } catch (err) {
-      alert(`断开失败: ${err.message}`);
+      setAuthStatus("error", `断开失败：${err instanceof Error ? err.message : String(err)}`);
     }
   } else {
     startWechatLogin();
@@ -6243,7 +7532,7 @@ function renderPlain(text) {
 
 function tokenizeMarkdownLink(src) {
   const token = marked.Tokenizer.prototype.link.call(this, src);
-  if (token?.type === "link" && /^[a-z]:/i.test(token.href)) {
+  if (token && /^[a-z]:/i.test(token.href)) {
     // 取回反斜杠原文，避免 Markdown 把 \. 一类的路径分隔符当成转义。
     const destination = this.rules.inline.link.exec(token.raw)?.[2]?.trim();
     if (destination) {
@@ -6335,6 +7624,106 @@ function renderMarkdown(text) {
   }
 }
 
+const markdownImageLoads = new WeakMap();
+const replyImageViewer = document.getElementById("reply-image-viewer");
+const replyImageViewerPhoto = document.getElementById("reply-image-viewer-photo");
+
+document.getElementById("reply-image-viewer-close").addEventListener("click", () => replyImageViewer.close());
+replyImageViewer.addEventListener("click", (event) => {
+  if (event.target === replyImageViewer) replyImageViewer.close();
+});
+replyImageViewer.addEventListener("close", () => {
+  if (replyImageViewer.open) return;
+  replyImageViewerPhoto.removeAttribute("src");
+  replyImageViewerPhoto.alt = "";
+});
+document.addEventListener("keydown", (event) => {
+  if (!replyImageViewer.open || event.key !== "Escape" || event.isComposing) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  replyImageViewer.close();
+}, true);
+
+function addReplyImageThumbnail(image) {
+  image.classList.add("reply-image-thumbnail");
+  if (image.closest("a[href]")) return;
+
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "reply-image-preview-button";
+  button.disabled = true;
+  button.setAttribute("aria-haspopup", "dialog");
+  button.setAttribute("aria-label", image.alt ? `查看大图：${image.alt}` : "查看大图");
+  image.addEventListener("load", () => {
+    button.disabled = false;
+    button.title = "查看大图";
+  }, { once: true });
+  button.addEventListener("click", () => {
+    replyImageViewerPhoto.alt = image.alt;
+    replyImageViewerPhoto.src = image.currentSrc;
+    replyImageViewer.showModal();
+  });
+  image.replaceWith(button);
+  button.append(image);
+}
+
+function localMarkdownImagePath(src) {
+  const path = src.trim();
+  if (!/\.(?:png|jpe?g|gif|webp)$/i.test(path)) return null;
+  if (/^(?:file:\/\/\/|[a-z]:(?:[\\/]|%5c))/i.test(path)) return path;
+  return /^(?:[\\/]{2}|[a-z][a-z\d+.\-]*:|[?#])/i.test(path) ? null : path;
+}
+
+async function loadMarkdownImage(path) {
+  try {
+    const response = await agentApiFetch(`api/local-image?${new URLSearchParams({ path })}`);
+    if (!response.ok) return null;
+    const image = await response.blob();
+    return await new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(reader.result);
+      reader.readAsDataURL(image);
+    });
+  } catch {
+    return null;
+  }
+}
+
+function paintMarkdown(element, text) {
+  const html = renderMarkdown(text);
+  if (!html.includes("<img")) {
+    markdownImageLoads.delete(element);
+    element.innerHTML = html;
+    return;
+  }
+
+  // 在惰性模板里处理净化后的 src，避免 WebView 先请求原始文件路径。
+  const template = document.createElement("template");
+  template.innerHTML = html;
+  const canLoadLocalImages = isDesktopEmbed && configuredParentToken;
+  const previous = markdownImageLoads.get(element);
+  const loads = new Map();
+  for (const image of template.content.querySelectorAll("img[src]")) {
+    addReplyImageThumbnail(image);
+    const path = canLoadLocalImages && localMarkdownImagePath(image.getAttribute("src"));
+    if (!path) continue;
+    image.removeAttribute("src");
+    // 流式重绘会替换节点，沿用同一个路径的读取结果。
+    const pending = loads.get(path) || previous?.get(path) || loadMarkdownImage(path);
+    loads.set(path, pending);
+    void pending.then((url) => {
+      if (!element.contains(image)) return;
+      if (url) image.src = url;
+      else {
+        image.title = "无法预览本地图片";
+        if (!image.alt) image.alt = image.title;
+      }
+    });
+  }
+  markdownImageLoads.set(element, loads);
+  element.replaceChildren(template.content);
+}
+
 /* ── 流式重绘的节流 ──────────────────────────────────────
    每来一个 delta 就把整段文本重新 marked.parse + 净化一遍，长回答上是
    O(n) × 每个 token。一帧里到几十个 delta 是常事，而屏幕一帧也只画一次——
@@ -6347,7 +7736,7 @@ function flushMarkdownRepaints() {
   if (pendingMarkdownBlocks.size === 0) return;
   for (const block of pendingMarkdownBlocks) {
     // 切走的对话把整个 messagesEl 换掉了，旧元素已经脱离文档——重绘它是白做
-    if (block.el?.isConnected) block.el.innerHTML = renderMarkdown(block.accumulated);
+    if (block.el?.isConnected) paintMarkdown(block.el, block.accumulated);
   }
   pendingMarkdownBlocks.clear();
   scrollBottom();
@@ -6468,7 +7857,7 @@ function appendAssistantBlock(body, block) {
   if (block.type === "text" && block.text) {
     const el = document.createElement("div");
     el.className = "msg-text";
-    el.innerHTML = renderMarkdown(block.text);
+    paintMarkdown(el, block.text);
     body.appendChild(el);
     return;
   }
@@ -7761,7 +9150,7 @@ class SquadCard {
       if (s.output) {
         const preview = document.createElement("div");
         preview.className = "sq-ix-preview msg-body";
-        preview.innerHTML = renderMarkdown(s.output);
+        paintMarkdown(preview, s.output);
         if (s.output.length < 280 && s.output.split("\n").length <= 5) preview.classList.add("short");
         box.appendChild(preview);
       } else if (s.result) {
@@ -8892,7 +10281,7 @@ function paintSubtaskBody(body, { s, thread }) {
     sig.append("的产出");
     const md = document.createElement("div");
     md.className = "msg-body";
-    md.innerHTML = renderMarkdown(s.output);
+    paintMarkdown(md, s.output);
     entry.append(sig, md);
     body.appendChild(entry);
   } else {
@@ -8966,7 +10355,7 @@ function renderSubtaskThreadItem(item, s, settled) {
   } else if (item.status === "done") {
     const md = document.createElement("div");
     md.className = "msg-body";
-    md.innerHTML = renderMarkdown(item.text || "（没有文字回复）");
+    paintMarkdown(md, item.text || "（没有文字回复）");
     entry.appendChild(md);
   } else {
     const note = document.createElement("div");
@@ -10077,6 +11466,7 @@ function handleEvent(ev) {
 // ── DOM helpers ───────────────────────────────────────────
 function addMessage(role, text, imageUrls, id, meta = null) {
   messagesEl.querySelector?.(".fellow-empty-hero")?.remove();
+  messagesEl.querySelector?.("#first-run-auth-card")?.remove();
   const wrap = document.createElement("div");
   wrap.className = `msg msg-${role}`;
   if (id && role === "user") wrap.dataset.userMessageId = id;
@@ -10103,7 +11493,8 @@ function addMessage(role, text, imageUrls, id, meta = null) {
   if (role !== "assistant" || text) {
     const textEl = document.createElement("div");
     textEl.className = role === "assistant" ? "msg-text" : "";
-    textEl.innerHTML = role === "assistant" ? renderMarkdown(text) : renderPlain(text);
+    if (role === "assistant") paintMarkdown(textEl, text);
+    else textEl.innerHTML = renderPlain(text);
     if (role === "user") textEl.style.whiteSpace = "pre-wrap";
     body.appendChild(textEl);
   }
@@ -13910,9 +15301,24 @@ function renderTicketCardContent(cardEl, ticket, fallbackTitle = "", { compactOr
   } else if (status === "queued") {
     bodyText = ticket?.lastStepLabel || "等待冲突任务释放文件写锁后自动启动…";
   } else {
-    bodyText = ticket?.lastStepLabel
+    const nowTs = Date.now();
+    const startTs = Date.parse(ticket?.startedAt || ticket?.createdAt || "") || 0;
+    const elapsedMs = startTs > 0 ? Math.max(0, nowTs - startTs) : 0;
+    const formatTicketMins = (ms) => {
+      const mins = Math.floor(ms / 60_000);
+      if (mins < 1) return "";
+      if (mins < 60) return `${mins} 分钟`;
+      const hrs = Math.floor(mins / 60), rem = mins % 60;
+      return rem ? `${hrs} 小时 ${rem} 分` : `${hrs} 小时`;
+    };
+    const elapsedLabel = formatTicketMins(elapsedMs);
+    const lastAt = Number(ticket?.lastActivityAt || 0);
+    const quietMins = lastAt > 0 ? Math.floor((nowTs - lastAt) / 60_000) : 0;
+    const quietHint = quietMins >= 3 ? ` · 最近动态 ${formatTicketMins(nowTs - lastAt)}前` : "";
+    const stepText = ticket?.lastStepLabel
       ? `正在执行：${ticket.lastStepLabel}${ticket.stepsCount ? `（第 ${ticket.stepsCount} 步）` : ""}`
-      : "已派发，后台任务正在启动…";
+      : (elapsedLabel ? "后台持续执行中" : "已派发，后台任务正在启动…");
+    bodyText = elapsedLabel ? `已运行 ${elapsedLabel} · ${stepText}${quietHint}` : stepText;
   }
 
   const files = (ticket?.artifactPaths?.length ? ticket.artifactPaths : ticket?.changedFiles) || [];

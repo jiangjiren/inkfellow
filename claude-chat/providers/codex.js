@@ -214,9 +214,7 @@ export function knownModels() {
 }
 
 /**
- * 三档槽位的默认值。这三个槽位现在只剩两个用处：账号卡片上显示这个通道主要
- * 跑什么，以及 /dispatch 派过来时的默认模型（走 opus 槽，派发的都是硬任务）。
- * 界面上的模型菜单由 menuModels() 推，不再受这三个槽位限制。
+ * 账号卡片和普通对话使用的三档模型。模型菜单和派单各自从目录取值。
  */
 export function defaultModels() {
   const menu = menuModels();
@@ -226,6 +224,14 @@ export function defaultModels() {
     sonnetModel: menu.find(item => item.model === DEFAULT_CHAT_MODEL)?.model ?? menu[1]?.model ?? first,
     haikuModel: menu[menu.length - 1]?.model ?? first,
   };
+}
+
+export function defaultDispatchModel() {
+  const listed = getCatalog().filter(entry => entry.listed);
+  return listed.find(entry => entry.model.endsWith("-sol"))?.model
+    ?? listed.find(entry => entry.model.endsWith("-terra"))?.model
+    ?? listed.find(entry => /-(?:luna|mini)$/.test(entry.model))?.model
+    ?? null;
 }
 
 export function itemText(item) {

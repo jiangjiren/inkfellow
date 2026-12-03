@@ -462,18 +462,20 @@ export class ReportBatcher {
   }
 }
 
+const REPORT_STATUS_LABELS = {
+  completed: "已完成",
+  failed: "执行失败",
+  needs_attention: "需要拍板/关注",
+  stopped: "已停止",
+  partial: "结果待确认",
+  interrupted: "已中断",
+};
+
 export function formatBatchedReportPrompt(reports) {
   if (!Array.isArray(reports) || reports.length === 0) return "";
-  const statusLabel = {
-    completed: "已完成",
-    failed: "执行失败",
-    needs_attention: "需要拍板/关注",
-    stopped: "已停止",
-    partial: "结果待确认",
-  };
   const blocks = reports.map((r) => {
     const lines = [
-      `- 工单「${r.title}」（${r.ticketId}）：${statusLabel[r.status] || r.status}`,
+      `- 工单「${r.title}」（${r.ticketId}）：${REPORT_STATUS_LABELS[r.status] || r.status}`,
     ];
     if (r.summary) lines.push(`  摘要：${r.summary}`);
     if (r.changedFiles?.length) lines.push(`  改动文件：${r.changedFiles.join("、")}`);
@@ -482,6 +484,16 @@ export function formatBatchedReportPrompt(reports) {
     return lines.join("\n");
   });
   return `[后台任务汇报]\n以下是刚产生状态更新的后台工单，请用简洁人话向用户汇总结果、产物路径以及是否需要拍板（不需要重复派单，除非明确需要补救）：\n${blocks.join("\n")}`;
+}
+
+export function formatTicketReports(reports) {
+  return reports.map(report => [
+    `「${report.title}」${REPORT_STATUS_LABELS[report.status] || report.status}`,
+    report.attentionReason ? `需要你确认：${report.attentionReason}` : "",
+    report.summary || "",
+    report.error ? `工单错误：${report.error}` : "",
+    report.changedFiles?.length ? `文件：${report.changedFiles.slice(0, 5).join("、")}` : "",
+  ].filter(Boolean).join("\n")).join("\n\n");
 }
 
 /**
@@ -502,8 +514,10 @@ export function createOrchestrator({
   wakeStrategist,
   batchDelayMs = 1800,
   watchdogIntervalMs = 30_000,
-  stallTimeoutMs = 5 * 60_000,
+  stallTimeoutMs = 0,
   maxConsecutiveErrors = 4,
+  livenessGraceMs = 60_000,
+  isWorkerAlive = null,
   now = () => Date.now(),
 }) {
   const vault = canonicalPath(defaultCwd);
@@ -571,10 +585,21 @@ export function createOrchestrator({
     intervalMs: watchdogIntervalMs,
     stallTimeoutMs,
     maxConsecutiveErrors,
+    livenessGraceMs,
     activityAt: ticket => attempts.get(ticket.id)?.activityAt ?? ticket.execution.lastActivityAt,
+    isWorkerAlive: typeof isWorkerAlive === "function"
+      ? (ticket) => {
+        const active = attempts.get(ticket.id);
+        if (!active || active.number !== ticket.execution?.attempt) return true;
+        return Boolean(isWorkerAlive(ticket));
+      }
+      : null,
+    hasActiveTools: ticket => (attempts.get(ticket.id)?.tools?.size ?? 0) > 0,
     now,
-    onFlag: (ticket, reason) => {
-      onWorkerNeedsAttention(ticket.workerConversationId, { reason, attempt: ticket.execution.attempt });
+    onFlag: (ticket, reason, meta) => {
+      onWorkerNeedsAttention(ticket.workerConversationId, {
+        reason, attempt: ticket.execution.attempt, kind: meta?.kind || null,
+      });
     },
   });
 
@@ -693,6 +718,7 @@ export function createOrchestrator({
       const done = new Promise(complete => { resolve = complete; });
       attempts.set(ticket.id, {
         number: running.execution.attempt, done, resolve, tools: new Map(), activityAt: now(), scopes, entry,
+        stalledFlagged: false,
       });
       watchdog.clearFlag(ticket.id);
       pushTicketUpdate(running);
@@ -952,6 +978,24 @@ export function createOrchestrator({
     return [ticket, active];
   }
 
+  function recoverFromStallIfNeeded(ticket, active) {
+    if (!active?.stalledFlagged || ticket.status !== "needs_attention" || ticket.result?.pendingQuestion) return false;
+    active.stalledFlagged = false;
+    watchdog.clearFlag(ticket.id, active.number);
+    try {
+      const resumed = ticketStore.update(ticket.id, draft => {
+        draft.status = "running";
+        draft.execution.lastActivityAt = active.activityAt;
+        draft.result.attentionReason = null;
+        if (draft.pendingReport?.status === "needs_attention") delete draft.pendingReport;
+      });
+      pushTicketUpdate(resumed);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   function recordWorkerStep(workerId, toolName, input = {}, { attempt, id, phase = "start", isError = false } = {}) {
     const [ticket, active] = currentAttempt(workerId, attempt);
     if (!active || !id || ticket.status === "stopping") return;
@@ -966,6 +1010,7 @@ export function createOrchestrator({
       input = { ...tool?.input, ...input };
     }
     active.activityAt = now();
+    recoverFromStallIfNeeded(ticket, active);
     const paths = ["Write", "Edit", "NotebookEdit"].includes(toolName)
       ? [input?.file_path || input?.notebook_path || input?.path]
       : toolName === "apply_patch" && Array.isArray(input?.changes)
@@ -998,13 +1043,17 @@ export function createOrchestrator({
   }
 
   function onWorkerActivity(workerId, attempt) {
-    const [, active] = currentAttempt(workerId, attempt);
-    if (active) active.activityAt = now();
+    const [ticket, active] = currentAttempt(workerId, attempt);
+    if (!active) return;
+    active.activityAt = now();
+    recoverFromStallIfNeeded(ticket, active);
   }
 
-  function onWorkerNeedsAttention(workerId, { reason = "", question = null, attempt } = {}) {
-    const [ticket] = currentAttempt(workerId, attempt);
+  function onWorkerNeedsAttention(workerId, { reason = "", question = null, attempt, kind = null } = {}) {
+    const [ticket, active] = currentAttempt(workerId, attempt);
     if (!ticket || ticket.status === "stopping") return null;
+    if (kind === "stalled" && active) active.stalledFlagged = true;
+    else if (active) active.stalledFlagged = false;
     try {
       const updated = ticketStore.update(ticket.id, draft => {
         draft.status = "needs_attention";

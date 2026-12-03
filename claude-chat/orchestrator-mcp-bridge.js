@@ -34,7 +34,7 @@ const TOOLS = [
         cwd: { type: "string", description: "可选：任务工作目录的绝对路径（如其他代码仓库、桌面或视频素材目录；不填则默认当前 Vault）" },
         acceptanceCriteria: { type: "array", items: { type: "string" }, description: "可核对的验收标准清单" },
         provider: { type: "string", description: "可选：指定厂商、账号名称或 profile id（可先调 list_providers 查看）" },
-        model: { type: "string", description: "可选：指定模型名称" },
+        model: { type: "string", description: "仅在用户明确指定模型时填写；留空则使用执行账号当前的均衡派单模型" },
         specialistId: { type: "string", description: "可选：指派给 .inkfellow/agents/ 下的常驻专岗 ID" },
         allowBash: { type: "boolean", description: "可选：是否允许执行命令行（写代码、剪视频、操作电脑、网页发布、跑脚本时设为 true）" },
         allowExternalAction: { type: "boolean", description: "可选：是否允许调用已配置的外部 MCP 工具（默认 false）" },

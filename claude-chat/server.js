@@ -1,7 +1,8 @@
 import { createServer } from "node:http";
 import { chmodSync, readFileSync, existsSync, writeFileSync, mkdirSync, renameSync, readdirSync, statSync, lstatSync, unlinkSync, createWriteStream } from "node:fs";
+import { readFile, stat } from "node:fs/promises";
 import { extname } from "node:path";
-import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { spawn, spawnSync } from "node:child_process";
@@ -40,6 +41,13 @@ import { ConversationSession } from "./conversation-session.js";
 import { SessionRegistry } from "./session-registry.js";
 import { DispatchAbortRegistry } from "./dispatch-abort-registry.js";
 import { fetchMaybeViaProxy } from "./proxy-fetch.js";
+import { renderQrSvgDataUrl } from "./qr-svg.js";
+import {
+  AGY_INSTALL_URL,
+  launchAgyLogin,
+  startCodexLogin,
+  withPrependedPath,
+} from "./member-login.js";
 import { currentScheduleTime, schedulerScopeForTurn, SCHEDULER_INTENT_GUIDANCE } from "./scheduler-intent.js";
 import { z } from "zod";
 import { handleSyncSummary } from "./sync-summary.js";
@@ -74,6 +82,7 @@ import {
   createOrchestrator,
   extractStructuredCompactionSummary,
   extractUsageInputTokens,
+  formatTicketReports,
   isInternalStrategistReportPrompt,
   loadSpecialists,
   readStrategistMemory,
@@ -143,6 +152,7 @@ const session = new Proxy(Object.create(null), {
 });
 const PORT = Number.parseInt(process.env.PORT || "8082", 10);
 const HOST = process.env.HOST || "127.0.0.1";
+const DESKTOP_MODE = process.env.DESKTOP_MODE === "true";
 const DESKTOP_AGENT_TOKEN = process.env.DESKTOP_AGENT_TOKEN || "";
 const DEFAULT_CWD = resolve(process.env.VAULT_PATH || process.cwd());
 const PERMISSION_MODES = new Set(["plan", "acceptEdits", "auto", "bypassPermissions"]);
@@ -232,7 +242,7 @@ const CLAUDE_ACCOUNTS_DIR = process.env.CLAUDE_CHAT_CLAUDE_ACCOUNTS_DIR || join(
    所以在桌面模式下往数据目录落一份。这不是审计日志，只为回答「常驻还在生效吗」
    「今天断过几次流」这类问题，所以只留两代、超过 4MB 就滚一次。
    位置：%APPDATA%\com.inkfellow.app\claude-chat\sidecar.log */
-if (process.env.DESKTOP_MODE === "true") {
+if (DESKTOP_MODE) {
   const logPath = join(DATA_DIR, "sidecar.log");
   try {
     if (existsSync(logPath) && statSync(logPath).size > 4 * 1024 * 1024) {
@@ -272,8 +282,10 @@ for (const name of [`session-${PORT}.json`, `history-${PORT}.json`, "history.jso
 }
 
 const SESSION_FILE      = join(DATA_DIR, `session-${PORT}.json`);
-const WECHAT_CONFIG_FILE = join(DATA_DIR, `wechat-bot-${PORT}.json`);
-const WECHAT_SYNC_FILE   = join(DATA_DIR, `wechat-bot-${PORT}.sync.json`);
+// The desktop sidecar's port changes each time the app starts.
+const WECHAT_STATE_KEY   = DESKTOP_MODE ? "desktop" : PORT;
+const WECHAT_CONFIG_FILE = join(DATA_DIR, `wechat-bot-${WECHAT_STATE_KEY}.json`);
+const WECHAT_SYNC_FILE   = join(DATA_DIR, `wechat-bot-${WECHAT_STATE_KEY}.sync.json`);
 const FIXED_BASE_URL = "https://ilinkai.weixin.qq.com";
 const WECHAT_CDN_BASE_URL = process.env.WECHAT_CDN_BASE_URL || "https://novac2c.cdn.weixin.qq.com/c2c";
 const WECHAT_MEDIA_DIR = join(DATA_DIR, `wechat-media-${PORT}`);
@@ -916,6 +928,36 @@ function findCodexBinary() {
   } catch {
     return (_codexBinary = null);
   }
+}
+
+const CLAUDE_PLATFORM_PACKAGES = {
+  "win32-x64": "@anthropic-ai/claude-agent-sdk-win32-x64",
+  "win32-arm64": "@anthropic-ai/claude-agent-sdk-win32-arm64",
+  "darwin-x64": "@anthropic-ai/claude-agent-sdk-darwin-x64",
+  "darwin-arm64": "@anthropic-ai/claude-agent-sdk-darwin-arm64",
+  "linux-x64": "@anthropic-ai/claude-agent-sdk-linux-x64",
+  "linux-arm64": "@anthropic-ai/claude-agent-sdk-linux-arm64",
+};
+
+let _claudeBinary;
+/**
+ * 定位随安装包内置的 claude 二进制，优先于系统 PATH 上的全局 CLI。
+ * 这样全新电脑即使没装过全局 Claude Code，也能查状态并一键完成会员登录；
+ * 同时与本机 ~/.claude（macOS 钥匙串）共享同一份登录态，已登录时自动复用。
+ */
+function findClaudeBinary() {
+  if (_claudeBinary !== undefined) return _claudeBinary;
+  const override = process.env.CLAUDE_CLI_BIN;
+  if (override && existsSync(override)) return (_claudeBinary = override);
+  const pkg = CLAUDE_PLATFORM_PACKAGES[`${process.platform}-${process.arch}`];
+  if (!pkg) return (_claudeBinary = null);
+  try {
+    const sdkRequire = createRequire(requireFromServer.resolve("@anthropic-ai/claude-agent-sdk/package.json"));
+    const root = dirname(sdkRequire.resolve(`${pkg}/package.json`));
+    const bin = join(root, process.platform === "win32" ? "claude.exe" : "claude");
+    if (existsSync(bin)) return (_claudeBinary = bin);
+  } catch { }
+  return (_claudeBinary = null);
 }
 
 /** 收掉这个对话的常驻 codex 进程。没建过就什么都不做，别把它顺手建出来。 */
@@ -1650,10 +1692,13 @@ function queryClaudeAuthStatus(profile) {
     };
     let proc;
     try {
-      proc = spawn("claude", ["auth", "status"], {
+      const claudeBin = findClaudeBinary();
+      const baseEnv = { ...buildAgentEnv({ activeProfileId: profile.id, profiles: [profile] }), NO_COLOR: "1" };
+      const env = claudeBin ? withPrependedPath(baseEnv, dirname(claudeBin)) : baseEnv;
+      proc = spawn(claudeBin || "claude", ["auth", "status"], {
         timeout: 6000,
         windowsHide: true,
-        env: { ...buildAgentEnv({ activeProfileId: profile.id, profiles: [profile] }), NO_COLOR: "1" },
+        env,
       });
     } catch {
       settle({ authenticated: false, email: null, subscriptionType: null, detail: "claude CLI not found" });
@@ -1667,9 +1712,10 @@ function queryClaudeAuthStatus(profile) {
 }
 
 async function getClaudeSubscriptionLimits(profile = { id: PRIMARY_CLAUDE_PROFILE_ID, provider: "claude" }) {
-  // 明摆着没登录的额外账号不必起一个 CLI 进程去问
+  // 主号也跳过明确未登录的情况，环境变量登录和 macOS 钥匙串仍由 SDK 检查。
   const accountDir = claudeAccountConfigDir(profile, CLAUDE_ACCOUNTS_DIR);
-  if (accountDir && hasLocalClaudeCredentials(accountDir) === false) {
+  const hasEnvCredential = !accountDir && Boolean(process.env.CLAUDE_CODE_OAUTH_TOKEN);
+  if (!hasEnvCredential && hasLocalClaudeCredentials(accountDir || mainClaudeConfigDir()) === false) {
     return {
       provider: "claude",
       status: "unauthenticated",
@@ -1916,9 +1962,8 @@ function refreshAgyModelCatalog({ force = false } = {}) {
    Antigravity 客户端标识，拿账号 token 裸调会 403 SUBSCRIPTION_REQUIRED。
 
    代价是它得起一个进程、重新走一遍登录和 loadCodeAssist，实测 9~23 秒——比
-   另外两家慢一个数量级。所以这里不能跟着 /api/usage-limits 同步跑，否则整个
-   面板都要等它。改成：接口只读缓存，过期了在后台补一次，下一轮轮询（60 秒）
-   自然就新了。首次打开面板会空一格，这比让 Claude 和 Codex 的数字一起卡住强。 */
+   另外两家慢。额度接口同时启动三家的查询，Gemini 在后台刷新，响应返回时读取
+   当时的缓存。缓存为空时，设置页会继续轮询第一份结果。 */
 const AGY_USAGE_QUERY_TIMEOUT_MS = 45_000;
 const AGY_USAGE_TTL_MS = 4 * 60_000;
 
@@ -1984,8 +2029,8 @@ function runAgyUsageQuery() {
   });
 }
 
-/** 拿 Antigravity 用量：永远立刻返回，过期时在后台补一次。 */
-function getAntigravityUsageLimits() {
+/** Antigravity 用量缓存过期时，在后台刷新一次。 */
+function refreshAntigravityUsageLimits() {
   const fresh = _agyUsageCache && Date.now() - _agyUsageFetchedAt < AGY_USAGE_TTL_MS;
   if (!fresh && !_agyUsagePending) {
     _agyUsagePending = runAgyUsageQuery()
@@ -1997,7 +2042,6 @@ function getAntigravityUsageLimits() {
       .catch(() => { _agyUsageFetchedAt = Date.now(); })
       .finally(() => { _agyUsagePending = null; });
   }
-  return _agyUsageCache ?? { provider: "antigravity", status: "loading", authenticated: null, available: false };
 }
 
 const CUSTOM_HISTORY_FILE = Boolean(process.env.CLAUDE_CHAT_HISTORY_FILE);
@@ -2085,12 +2129,14 @@ function mergeHistoryRecords(...groups) {
     .sort((a, b) => historyTime(b) - historyTime(a));
 }
 
+function replaceJsonFile(filePath, value, space) {
+  const tmp = `${filePath}.tmp`;
+  writeFileSync(tmp, JSON.stringify(value, null, space), "utf8");
+  renameSync(tmp, filePath);
+}
+
 function writeJsonFile(filePath, value) {
-  try {
-    const tmp = `${filePath}.tmp`;
-    writeFileSync(tmp, JSON.stringify(value), "utf8");
-    renameSync(tmp, filePath);
-  } catch { }
+  try { replaceJsonFile(filePath, value); } catch { }
 }
 
 function migrateLegacyHistoryFiles() {
@@ -2857,11 +2903,10 @@ function normalizeWechatNotifyMode(value) {
   return WECHAT_NOTIFY_MODES.has(value) ? value : DEFAULT_WECHAT_NOTIFY_MODE;
 }
 
-function readWechatConfig() {
-  if (!existsSync(WECHAT_CONFIG_FILE)) return null;
+function readWechatConfig(filePath = WECHAT_CONFIG_FILE) {
   try {
-    const raw = JSON.parse(readFileSync(WECHAT_CONFIG_FILE, "utf8"));
-    if (!raw || typeof raw !== "object") return null;
+    const raw = JSON.parse(readFileSync(filePath, "utf8"));
+    if (typeof raw?.token !== "string" || !raw.token || typeof raw.baseUrl !== "string" || !raw.baseUrl) return null;
     return {
       ...raw,
       notifyTicketsMode: normalizeWechatNotifyMode(raw.notifyTicketsMode),
@@ -2869,6 +2914,37 @@ function readWechatConfig() {
   } catch {
     return null;
   }
+}
+
+function readWechatSyncBuffer(filePath = WECHAT_SYNC_FILE) {
+  try {
+    const buffer = JSON.parse(readFileSync(filePath, "utf8"))?.get_updates_buf;
+    return typeof buffer === "string" ? buffer : "";
+  } catch {
+    return "";
+  }
+}
+
+function migrateDesktopWechatSession() {
+  if (!DESKTOP_MODE || existsSync(WECHAT_CONFIG_FILE)) return;
+
+  let latest;
+  for (const entry of readdirSync(DATA_DIR, { withFileTypes: true })) {
+    const match = /^wechat-bot-(\d+)\.json$/.exec(entry.name);
+    if (!match || !entry.isFile()) continue;
+    const filePath = join(DATA_DIR, entry.name);
+    const config = readWechatConfig(filePath);
+    if (!config) continue;
+    const savedAt = Date.parse(config.savedAt);
+    const time = Number.isFinite(savedAt) ? savedAt : statSync(filePath, { throwIfNoEntry: false })?.mtimeMs ?? 0;
+    if (!latest || time > latest.time) latest = { port: match[1], config, time };
+  }
+  if (!latest) return;
+
+  const buffer = readWechatSyncBuffer(join(DATA_DIR, `wechat-bot-${latest.port}.sync.json`));
+  replaceJsonFile(WECHAT_SYNC_FILE, { get_updates_buf: buffer });
+  // Publish the credentials after their matching cursor has been saved.
+  replaceJsonFile(WECHAT_CONFIG_FILE, latest.config, 2);
 }
 
 function updateWechatConfig(patch) {
@@ -2879,7 +2955,7 @@ function updateWechatConfig(patch) {
     ...patch,
     notifyTicketsMode: normalizeWechatNotifyMode(patch?.notifyTicketsMode ?? current.notifyTicketsMode),
   };
-  writeFileSync(WECHAT_CONFIG_FILE, JSON.stringify(next, null, 2), "utf8");
+  replaceJsonFile(WECHAT_CONFIG_FILE, next, 2);
   return next;
 }
 
@@ -3604,9 +3680,7 @@ async function startWechatPolling(baseUrl, token, initialBuf = "") {
 
         if (resp.get_updates_buf) {
           getUpdatesBuf = resp.get_updates_buf;
-          try {
-            writeFileSync(WECHAT_SYNC_FILE, JSON.stringify({ get_updates_buf: getUpdatesBuf }), "utf8");
-          } catch {}
+          writeJsonFile(WECHAT_SYNC_FILE, { get_updates_buf: getUpdatesBuf });
         }
 
         const messages = resp.msgs ?? [];
@@ -3653,15 +3727,24 @@ export function resolveDispatchProfile(profileData, selector) {
 function dispatchModelForProfile(profile) {
   if (!profile) return "";
   if (profile.provider === "codex") {
-    return profile.opusModel || profile.sonnetModel || profile.haikuModel || codexDefaultModels().opusModel;
+    refreshCodexModelCatalog();
+    return codexProvider.defaultDispatchModel();
   }
   if (profile.provider === "antigravity") {
-    return profile.opusModel || profile.sonnetModel || profile.haikuModel || agyDefaultModels().opusModel;
+    return agyProvider.defaultDispatchModel();
   }
   if (profile.provider === "claude") {
     return profile.sonnetModel || profile.opusModel || "claude-sonnet-5-5";
   }
   return profile.sonnetModel || profile.opusModel || profile.haikuModel || "";
+}
+
+function resolveDispatchModel(profile, requestedModel) {
+  const model = requestedModel || dispatchModelForProfile(profile);
+  if (model === null) {
+    throw new Error(`${profile.name || profile.provider} 当前没有可自动派单的均衡或轻量模型，请手动指定工单模型。`);
+  }
+  return model;
 }
 
 export function listDispatchProviders(profileData = readProfiles()) {
@@ -3997,9 +4080,7 @@ async function executeProviderDispatch({
     throw new Error(`${targetProfile.name} 的 API Key 还没有配置。`);
   }
 
-  const selectedModel = (typeof requestedModel === "string" && requestedModel.trim())
-    ? requestedModel.trim()
-    : dispatchModelForProfile(targetProfile);
+  const selectedModel = resolveDispatchModel(targetProfile, typeof requestedModel === "string" ? requestedModel.trim() : null);
   const model = targetProfile.provider === "antigravity" ? agyProvider.upgradeLegacyModel(selectedModel) : selectedModel;
   const controller = abortController || new AbortController();
   let output = "";
@@ -4536,7 +4617,7 @@ function _buildOrchestratorMcpServer({ parentConversationId = STRATEGIST_CONVERS
       cwd: z.string().optional().describe("可选：任务工作目录的绝对路径（如其他代码仓库、桌面或视频素材目录；不填则默认当前 Vault）"),
       acceptanceCriteria: z.array(z.string()).optional().describe("可核对的验收标准清单"),
       provider: z.string().optional().describe("可选：指定厂商、账号名称或 profile id（可先调 list_providers 查看）"),
-      model: z.string().optional().describe("可选：指定模型名称"),
+      model: z.string().optional().describe("仅在用户明确指定模型时填写；留空则使用执行账号当前的均衡派单模型"),
       specialistId: z.string().optional().describe("可选：指派给 .inkfellow/agents/ 下的常驻专岗 ID"),
       allowBash: z.boolean().optional().describe("可选：是否允许执行命令行（写代码、剪视频、操作电脑、网页发布、跑脚本时设为 true）"),
       allowExternalAction: z.boolean().optional().describe("可选：是否允许调用已配置的外部 MCP 工具（默认 false）"),
@@ -5093,19 +5174,14 @@ async function processWechatQuery(baseUrl, token, sender, prompt, contextToken, 
 }
 
 // Automatically spin up WeChat polling at server boot if credentials exist
-if (existsSync(WECHAT_CONFIG_FILE)) {
-  try {
-    const creds = JSON.parse(readFileSync(WECHAT_CONFIG_FILE, "utf8"));
-    if (creds.token && creds.baseUrl) {
-      let syncBuf = "";
-      if (existsSync(WECHAT_SYNC_FILE)) {
-        syncBuf = JSON.parse(readFileSync(WECHAT_SYNC_FILE, "utf8")).get_updates_buf ?? "";
-      }
-      startWechatPolling(creds.baseUrl, creds.token, syncBuf);
-    }
-  } catch (err) {
-    console.error("[WeChat Boot] Failed to auto-start polling:", err.message);
-  }
+try {
+  migrateDesktopWechatSession();
+} catch (err) {
+  console.error("[WeChat Boot] Failed to migrate desktop session:", err.message);
+}
+const savedWechatConfig = readWechatConfig();
+if (savedWechatConfig) {
+  startWechatPolling(savedWechatConfig.baseUrl, savedWechatConfig.token, readWechatSyncBuffer());
 }
 
 
@@ -5114,9 +5190,10 @@ async function runScheduledPrompt(job, fullPrompt) {
   const runtimeConfig = resolveStrategistRuntimeConfig();
   const convId = `cron_run_${crypto.randomBytes(6).toString("hex")}`;
   const requestId = `cron_${crypto.randomUUID()}`;
+  const timeoutMs = Number.parseInt(process.env.CRON_TIMEOUT_MS || "0", 10) || 0;
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("定时任务执行超时")), 5 * 60 * 1000);
-    timer.unref?.();
+    const timer = timeoutMs > 0 ? setTimeout(() => reject(new Error("定时任务执行超时")), timeoutMs) : null;
+    timer?.unref?.();
     const receipt = dispatchInternalAgentMessage({
       conversationId: convId,
       userMessageId: requestId,
@@ -5128,13 +5205,13 @@ async function runScheduledPrompt(job, fullPrompt) {
       permissionMode: "bypassPermissions",
       cwd: resolveAllowedCwd(""),
       turnComplete: (info) => {
-        clearTimeout(timer);
+        if (timer) clearTimeout(timer);
         if (info?.state === "error") reject(new Error(info.error || "定时任务执行失败"));
         else resolve(String(info?.output || "").trim());
       },
     });
     if (receipt?.state === "rejected") {
-      clearTimeout(timer);
+      if (timer) clearTimeout(timer);
       reject(new Error(receipt.error || "无法启动定时任务"));
     }
   });
@@ -5144,7 +5221,7 @@ scheduler.init({
   PORT,
   DATA_DIR,
   VAULT_PATH: DEFAULT_CWD,
-  WECHAT_CONFIG_FILE,
+  readWechatConfig,
   sendWechatMessage,
   sendWechatResponseWithMedia,
   resolveWechatPeerContextToken,
@@ -5203,7 +5280,7 @@ function workerConfiguration(args) {
   if (!profile) throw new Error("找不到工单执行账号");
   return {
     profileId: profile.id, profileName: profile.name, provider: profile.provider,
-    model: args.dispatchProvider || !args.model ? dispatchModelForProfile(profile) : ticketSelector.parse(args.model),
+    model: resolveDispatchModel(profile, args.dispatchProvider || !args.model ? null : ticketSelector.parse(args.model)),
     effort: reasoningEffort(args.effort, profile.provider),
   };
 }
@@ -5221,13 +5298,15 @@ async function dispatchConfiguredTicket(input, { parentConversationId = STRATEGI
   const parentCtx = sessions.peek(parentConversationId)?.activeForegroundDeliveryContext || null;
   const resolvedSourceChannel = sourceChannel || parentCtx?.sourceChannel || "desktop";
   const resolvedSourcePeer = sourcePeer || parentCtx?.sourcePeer || null;
+  const requestedModel = args.model || specialist?.model;
+  if (!requestedModel && profile.provider === "antigravity") void refreshAgyModelCatalog();
   const result = await orchestrator.dispatchTask({
     ...args,
     parentConversationId, cwd: requestedCwd,
     sourceChannel: resolvedSourceChannel,
     sourcePeer: resolvedSourcePeer,
     provider: profile.provider, profileId: profile.id, profileName: profile.name,
-    model: args.model || specialist?.model || dispatchModelForProfile(profile),
+    model: resolveDispatchModel(profile, requestedModel),
     effort: reasoningEffort(args.effort, profile.provider),
   });
   if (result?.ok && parentCtx && Array.isArray(parentCtx.dispatchedTickets)) {
@@ -5245,6 +5324,10 @@ const orchestrator = createOrchestrator({
   defaultCwd: DEFAULT_CWD,
   allowOutsideVault: ALLOW_MACHINE_ACCESS,
   validateExecution: validateWorkerExecution,
+  isWorkerAlive: (ticket) => {
+    const candidate = sessions.peek(ticket.workerConversationId);
+    return Boolean(candidate && sessionIsBusy(candidate));
+  },
   launchWorker: async (ticket, { workerSystemPrompt }) => {
     const m = ticket.mandate || {};
     const promptLines = [
@@ -5312,8 +5395,9 @@ const orchestrator = createOrchestrator({
         conversationId: parentConversationId || STRATEGIST_CONVERSATION_ID,
         conversationRole: "strategist",
         reportReceipt: resolve,
+        reportFallbackText: formatTicketReports(reports),
         turnComplete: (info) => {
-          if (info?.output) strategistSummary = String(info.output).trim();
+          if (!info.usedReportFallback) strategistSummary = info.output.trim();
         },
         userMessageId: `report_${crypto.randomUUID()}`,
         prompt: promptText,
@@ -5343,22 +5427,9 @@ const orchestrator = createOrchestrator({
           if (!byPeer.has(peer)) byPeer.set(peer, []);
           byPeer.get(peer).push(report);
         }
-        const statusIcon = (s) => (
-          s === "completed" ? "✅"
-            : s === "needs_attention" ? "⚠️"
-              : s === "failed" || s === "interrupted" ? "❌"
-                : "📌"
-        );
         for (const [peer, peerReports] of byPeer.entries()) {
           const useStrategistText = byPeer.size === 1 && peerReports.length === reports.length && strategistSummary;
-          const fallbackText = peerReports.map((r) => [
-            `${statusIcon(r.status)} ${r.title}`,
-            r.attentionReason ? `需要你确认：${r.attentionReason}` : "",
-            r.summary || "",
-            r.error ? `错误：${r.error}` : "",
-            r.changedFiles?.length ? `文件：${r.changedFiles.slice(0, 5).join("、")}` : "",
-          ].filter(Boolean).join("\n")).join("\n\n");
-          const message = useStrategistText ? strategistSummary : fallbackText;
+          const message = useStrategistText ? strategistSummary : formatTicketReports(peerReports);
           if (!message) continue;
           const ctxToken = resolveWechatPeerContextToken(peer, wechatConfig);
           void sendWechatResponseWithMedia(wechatConfig.baseUrl, wechatConfig.token, peer, message, ctxToken)
@@ -5438,6 +5509,51 @@ const CHAT_PAGE_CSP = [
 function hasDesktopApiAccess(req, queryParams) {
   return !DESKTOP_AGENT_TOKEN || req.headers.authorization === `Bearer ${DESKTOP_AGENT_TOKEN}`
     || queryParams.get("token") === DESKTOP_AGENT_TOKEN;
+}
+
+const MAX_LOCAL_IMAGE_BYTES = 20 * 1024 * 1024;
+
+async function serveLocalImage(req, res, source) {
+  if (!DESKTOP_AGENT_TOKEN || req.headers.authorization !== `Bearer ${DESKTOP_AGENT_TOKEN}`) {
+    res.writeHead(403, { "Cache-Control": "no-store" }).end();
+    return;
+  }
+
+  try {
+    // Marked keeps literal percent signs even when it URI-encodes the rest of the filename.
+    let path = (source || "").replace(/%(?![a-f\d]{2})/gi, "%25");
+    if (/^file:/i.test(path)) {
+      const file = new URL(path);
+      if (file.hostname || file.search || file.hash) throw new Error("Invalid file URL");
+      path = fileURLToPath(file);
+    } else {
+      path = decodeURIComponent(path);
+    }
+    if (/^[\\/]{2}/.test(path)) throw new Error("Network paths are not supported");
+
+    const mime = WECHAT_IMAGE_MIME_BY_EXT[extname(path).toLowerCase()];
+    const fromVault = relative(DEFAULT_CWD, resolve(DEFAULT_CWD, path));
+    if (!mime || fromVault === ".." || fromVault.startsWith(`..${sep}`) || isAbsolute(fromVault)) {
+      throw new Error("Image is outside the vault or has an unsupported extension");
+    }
+    const root = canonicalPath(DEFAULT_CWD);
+    const target = canonicalPath(path, root);
+    if (!pathWithin(target, root) || isSystemProtectedPath(target)) throw new Error("Invalid image path");
+
+    const info = await stat(target);
+    if (!info.isFile() || info.size > MAX_LOCAL_IMAGE_BYTES) throw new Error("Image exceeds preview limits");
+    const image = await readFile(target);
+    if (image.length > MAX_LOCAL_IMAGE_BYTES || sniffImageMime(image) !== mime) throw new Error("Invalid image");
+    res.writeHead(200, {
+      "Content-Type": mime,
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+      "Cross-Origin-Resource-Policy": "same-origin",
+    });
+    res.end(image);
+  } catch {
+    res.writeHead(404, { "Cache-Control": "no-store" }).end();
+  }
 }
 
 function sendTicketJson(res, status, payload) {
@@ -5714,8 +5830,14 @@ const http = createServer((req, res) => {
           pollBaseUrl: FIXED_BASE_URL
         });
         
+        const qrcodeSvgDataUrl = renderQrSvgDataUrl(qrResp.qrcode_img_content);
         res.writeHead(200, { "Content-Type": "application/json" });
-        res.end(JSON.stringify({ ok: true, sessionKey, qrcodeUrl: qrResp.qrcode_img_content }));
+        res.end(JSON.stringify({
+          ok: true,
+          sessionKey,
+          qrcodeUrl: qrResp.qrcode_img_content,
+          ...(qrcodeSvgDataUrl ? { qrcodeSvgDataUrl } : {}),
+        }));
       } catch (err) {
         res.writeHead(500, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ error: err.message }));
@@ -5758,6 +5880,11 @@ const http = createServer((req, res) => {
         }
 
         if (data.status === "confirmed") {
+          if (activeWechatLogins.get(sessionKey) !== session) {
+            res.writeHead(200, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ status: "expired" }));
+            return;
+          }
           const configData = {
             token: data.bot_token,
             savedAt: new Date().toISOString(),
@@ -5765,7 +5892,11 @@ const http = createServer((req, res) => {
             userId: data.ilink_user_id,
             botId: data.ilink_bot_id
           };
-          writeFileSync(WECHAT_CONFIG_FILE, JSON.stringify(configData, null, 2), "utf8");
+          if (typeof configData.token !== "string" || !configData.token) {
+            throw new Error("Tencent Gateway returned empty bot credentials");
+          }
+          replaceJsonFile(WECHAT_SYNC_FILE, { get_updates_buf: "" });
+          replaceJsonFile(WECHAT_CONFIG_FILE, configData, 2);
           wechatPeerContextTokens.clear();
           activeWechatLogins.delete(sessionKey);
 
@@ -5784,6 +5915,13 @@ const http = createServer((req, res) => {
   }
 
   if (url === "/api/wechat/logout" && method === "POST") {
+    if (DESKTOP_MODE) {
+      // A logged-out state prevents reimporting credentials left by older versions.
+      replaceJsonFile(WECHAT_CONFIG_FILE, null);
+    } else if (existsSync(WECHAT_CONFIG_FILE)) {
+      unlinkSync(WECHAT_CONFIG_FILE);
+    }
+    activeWechatLogins.clear();
     if (wechatPollingController) {
       wechatPollingController.abort();
       wechatPollingController = null;
@@ -5791,7 +5929,6 @@ const http = createServer((req, res) => {
     for (const buf of wechatInboundBuffers.values()) clearTimeout(buf.timer);
     wechatInboundBuffers.clear();
     wechatPeerContextTokens.clear();
-    if (existsSync(WECHAT_CONFIG_FILE)) unlinkSync(WECHAT_CONFIG_FILE);
     if (existsSync(WECHAT_SYNC_FILE)) unlinkSync(WECHAT_SYNC_FILE);
 
     res.writeHead(200, { "Content-Type": "application/json" });
@@ -6033,7 +6170,9 @@ const http = createServer((req, res) => {
       const dir = claudeAccountConfigDir(profile, CLAUDE_ACCOUNTS_DIR);
       // 先把共用的目录链好再让 CLI 起来，否则它会在新目录里自己建一份
       if (dir) prepareClaudeAccountDir(dir);
-      const result = launchClaudeLogin({ dir, email: payload.email, env: process.env, spawnImpl: spawn });
+      const claudeBin = findClaudeBinary();
+      const loginEnv = claudeBin ? withPrependedPath(process.env, dirname(claudeBin)) : process.env;
+      const result = launchClaudeLogin({ dir, email: payload.email, env: loginEnv, spawnImpl: spawn });
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ ok: true, ...result }));
     });
@@ -6042,13 +6181,75 @@ const http = createServer((req, res) => {
 
   if (url === "/api/health/codex-auth" && method === "GET") {
     res.writeHead(200, { "Content-Type": "application/json" });
-    res.end(JSON.stringify({ authenticated: isCodexAuthAvailable() }));
+    res.end(JSON.stringify({ authenticated: isCodexAuthAvailable(), binary: Boolean(findCodexBinary()) }));
+    return;
+  }
+
+  // ChatGPT（Codex）会员软件内登录：优先复用本地 ~/.codex/auth.json；
+  // 未登录时静默调用随包内置的 codex.exe login 唤起浏览器完成 OAuth（支持 device 模式兜底）。
+  if (url === "/api/codex/login" && method === "POST") {
+    let body = "";
+    req.on("data", (chunk) => { body += chunk; });
+    req.on("end", () => {
+      (async () => {
+        let payload = {};
+        try { payload = JSON.parse(body || "{}"); } catch { }
+        if (isCodexAuthAvailable() && payload.force !== true) {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ ok: true, alreadyAuthenticated: true, reused: true, launched: false }));
+          return;
+        }
+        const found = findCodexBinary();
+        const mode = payload.mode === "device" ? "device" : "browser";
+        const result = await startCodexLogin({
+          bin: found?.bin ?? null,
+          pathDirs: found?.pathDirs ?? [],
+          mode,
+          env: process.env,
+        });
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: Boolean(result.launched || result.alreadyDone), ...result }));
+      })().catch((err) => {
+        res.writeHead(500, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: false, error: String(err?.message || err) }));
+      });
+    });
     return;
   }
 
   if (url === "/api/health/agy-auth" && method === "GET") {
+    const binary = findAgyBinary();
     res.writeHead(200, { "Content-Type": "application/json" });
-    res.end(JSON.stringify({ authenticated: isAgyAuthAvailable(), binary: findAgyBinary() }));
+    res.end(JSON.stringify({
+      authenticated: isAgyAuthAvailable(),
+      installed: Boolean(binary),
+      binary,
+      installUrl: AGY_INSTALL_URL,
+    }));
+    return;
+  }
+
+  // Gemini（Antigravity / agy）会员登录：已登录直接复用；已装未登拉起 agy 认证；未装返回官方安装地址。
+  if (url === "/api/agy/login" && method === "POST") {
+    let body = "";
+    req.on("data", (chunk) => { body += chunk; });
+    req.on("end", () => {
+      let payload = {};
+      try { payload = JSON.parse(body || "{}"); } catch { }
+      if (isAgyAuthAvailable() && payload.force !== true) {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: true, alreadyAuthenticated: true, reused: true, launched: false }));
+        return;
+      }
+      const result = launchAgyLogin({ bin: findAgyBinary(), env: process.env, spawnImpl: spawn });
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: true, ...result }));
+    });
+    return;
+  }
+
+  if (url === "/api/local-image" && method === "GET") {
+    void serveLocalImage(req, res, queryParams.get("path"));
     return;
   }
 
@@ -6099,7 +6300,6 @@ const http = createServer((req, res) => {
 
   if (url === "/api/usage-limits" && method === "GET") {
     (async () => {
-      // antigravity 不进 Promise.all：它是本地进程、要十几秒，读缓存就走
       // claude 仍是主号那份；额外的 Claude 会员账号各查各的，放在 claudeAccounts 里按 id 取
       // 已隐藏的会员账号跳过轮询，避免对停用/被封账号反复查询报错
       const allProfiles = readProfiles().profiles;
@@ -6107,6 +6307,13 @@ const http = createServer((req, res) => {
       const codexProfile = allProfiles.find(p => p.provider === "codex");
       const agyProfile = allProfiles.find(p => p.provider === "antigravity");
       const extraClaudeProfiles = allProfiles.filter(p => isExtraClaudeAccount(p) && !p.hidden);
+      const agyUnavailable = agyProfile?.hidden
+        ? { provider: "antigravity", status: "hidden", authenticated: null, available: false }
+        : isAgyAuthAvailable()
+          ? null
+          : { provider: "antigravity", status: "unauthenticated", authenticated: false, available: false };
+      // Gemini 和其他会员同时开始查，响应只读取 Gemini 当时的缓存。
+      if (!agyUnavailable) refreshAntigravityUsageLimits();
       const [claude, codex, ...extraClaude] = await Promise.all([
         primaryClaude?.hidden
           ? Promise.resolve({ provider: "claude", status: "hidden" })
@@ -6122,14 +6329,99 @@ const http = createServer((req, res) => {
           claude,
           claudeAccounts: Object.fromEntries(extraClaudeProfiles.map((profile, i) => [profile.id, extraClaude[i]])),
           codex,
-          antigravity: agyProfile?.hidden
-            ? { provider: "antigravity", status: "hidden", authenticated: null, available: false }
-            : getAntigravityUsageLimits(),
+          antigravity: agyUnavailable ?? _agyUsageCache
+            ?? { provider: "antigravity", status: "loading", authenticated: null, available: false },
         },
       }));
     })().catch((err) => {
       res.writeHead(500, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ error: String(err?.message || err) }));
+    });
+    return;
+  }
+
+  if (url === "/api/auth-profile/test" && method === "POST") {
+    let body = "";
+    req.on("data", (chunk) => { body += chunk; });
+    req.on("end", () => {
+      (async () => {
+        try {
+          const payload = JSON.parse(body || "{}");
+          const current = readProfiles();
+          const existing = payload.profileId
+            ? current.profiles.find(p => p.id === String(payload.profileId))
+            : null;
+          const provider = String(payload.provider || existing?.provider || "anthropic").trim().toLowerCase();
+          const apiKey = String(payload.apiKey || existing?.apiKey || "").trim();
+          const rawBase = String(payload.baseUrl || existing?.baseUrl || "").trim();
+          const model = String(payload.model || existing?.sonnetModel || existing?.opusModel || "").trim();
+
+          if (!apiKey) {
+            res.writeHead(400, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ ok: false, error: "请先填写 API 密钥" }));
+            return;
+          }
+          const defaultBase = provider === "anthropic" ? "https://api.anthropic.com" : "";
+          const base = (rawBase || defaultBase).replace(/\/+$/, "");
+          if (!base) {
+            res.writeHead(400, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ ok: false, error: "请填写 Base URL" }));
+            return;
+          }
+          const endpoint = base.endsWith("/v1/messages")
+            ? base
+            : base.endsWith("/v1")
+              ? `${base}/messages`
+              : `${base}/v1/messages`;
+          const headers = {
+            "Content-Type": "application/json",
+            "anthropic-version": "2023-06-01",
+            ...(provider === "anthropic"
+              ? { "x-api-key": apiKey }
+              : { Authorization: `Bearer ${apiKey}`, "x-api-key": apiKey }),
+          };
+          const probeModel = model || (provider === "anthropic" ? "claude-haiku-4-5-20251001" : "deepseek-chat");
+          const ac = new AbortController();
+          const timer = setTimeout(() => ac.abort(), 12_000);
+          const startedAt = Date.now();
+          let probeRes;
+          try {
+            probeRes = await fetchMaybeViaProxy(endpoint, {
+              method: "POST",
+              headers,
+              body: JSON.stringify({
+                model: probeModel,
+                max_tokens: 1,
+                messages: [{ role: "user", content: "ping" }],
+              }),
+              signal: ac.signal,
+            });
+          } finally {
+            clearTimeout(timer);
+          }
+          const latencyMs = Date.now() - startedAt;
+          if (probeRes.ok) {
+            res.writeHead(200, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ ok: true, latencyMs, model: probeModel }));
+            return;
+          }
+          const text = await probeRes.text().catch(() => "");
+          let errMsg = `HTTP ${probeRes.status}`;
+          try {
+            const j = JSON.parse(text);
+            const m = j?.error?.message || j?.message;
+            if (m) errMsg = `${probeRes.status} · ${String(m).slice(0, 140)}`;
+          } catch {
+            if (text.trim()) errMsg = `${probeRes.status} · ${text.trim().slice(0, 120)}`;
+          }
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ ok: false, status: probeRes.status, latencyMs, error: errMsg }));
+        } catch (err) {
+          const msg = err?.name === "AbortError" ? "连接超时（12秒），请检查网络或代理设置" : String(err?.message || err);
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ ok: false, error: msg }));
+        }
+      })();
     });
     return;
   }
@@ -6765,6 +7057,23 @@ const send = (obj) => {
     const tokens = extractUsageInputTokens(tagged.usage);
     if (tokens > 0) session.lastInputTokens = tokens;
   }
+  if (context?.reportReceipt && tagged?.userMessageId === context.requestId) {
+    // 自动汇报已经有工单数据。模型报错时，在当前回合直接交付，避免重复调模型。
+    if (tagged.type === "error") return;
+    if (tagged.type === "result" || tagged.type === "done" || tagged.type === "stopped") {
+      const failed = context.turnError || tagged.is_error || tagged.status === "partial"
+        || tagged.subtype?.startsWith("error_") || tagged.type === "stopped";
+      context.reportHasText ||= Boolean(session.activeAssistantHistoryMessage?.text?.trim());
+      if (!context.usedReportFallback && (failed || !context.reportHasText)) {
+        send({
+          type: "assistant",
+          message: { role: "assistant", content: [{ type: "text", text: context.reportFallbackText }] },
+        });
+        context.usedReportFallback = true;
+      }
+      if (tagged.type === "result" && failed) return;
+    }
+  }
   try {
     persistOutboundAgentEvent(tagged);
   } catch (error) {
@@ -6875,8 +7184,11 @@ function handleOrchestratorTurnCompleted(state, context) {
     output,
     error: errText,
     dispatchedTickets: context.dispatchedTickets || [],
+    usedReportFallback: context.usedReportFallback,
   });
-  context.reportReceipt?.(state === "complete" && !context.historyError);
+  context.reportReceipt?.(!context.historyError && (
+    context.usedReportFallback || (state === "complete" && !context.turnError && Boolean(output.trim()))
+  ));
   if (conversationId === STRATEGIST_CONVERSATION_ID && !context.workerAttempt) {
     // 后台工单自动汇报轮（context.reportReceipt）只推送最新水位，不立刻触发自动重置，把汇报留给用户先看
     const allowAuto = state === "complete" && !context.historyError && !context.reportReceipt;
@@ -7722,6 +8034,7 @@ function handleAgentMessage(rawOrMsg, fromQueue = false) {
     if (!internalMessage) {
       delete msg.workerAttempt;
       delete msg.reportReceipt;
+      delete msg.reportFallbackText;
       delete msg.turnComplete;
       delete msg.sourceChannel;
       delete msg.sourcePeer;
@@ -8427,6 +8740,7 @@ function handleAgentMessage(rawOrMsg, fromQueue = false) {
       runtimeKey: incomingRuntimeKey,
       workerAttempt: msg.workerAttempt,
       reportReceipt: msg.reportReceipt,
+      reportFallbackText: msg.reportFallbackText,
       turnComplete: msg.turnComplete,
       sourceChannel: msg.sourceChannel || null,
       sourcePeer: msg.sourcePeer || null,
@@ -8461,6 +8775,7 @@ function handleAgentMessage(rawOrMsg, fromQueue = false) {
       beginServerConversationFromClient(msg);
     } catch (error) {
       if (!workerTicket && !msg.reportReceipt) throw error;
+      session.activeForegroundDeliveryContext.historyError = String(error?.message || error);
       send({ type: "error", text: String(error?.message || error) });
       send({ type: "done" });
       completeClientRequest("error", requestId);

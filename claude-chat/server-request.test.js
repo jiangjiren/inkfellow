@@ -30,7 +30,7 @@ async function waitForMessage(events, predicate, startIndex = 0, timeoutMs = 500
   throw new Error(`Timed out waiting for WebSocket event; received: ${JSON.stringify(events.slice(startIndex))}`);
 }
 
-test("Gemini keeps output from a turn whose final status is a connection timeout", { timeout: 30_000 }, async () => {
+test("Gemini preserves partial turns and Fellow delivers task reports when its model hits quota", { timeout: 30_000 }, async () => {
   const scratch = await mkdtemp(join(tmpdir(), "inkfellow-gemini-turn-"));
   const authFile = join(scratch, "auth-profile.json");
   const cli = join(scratch, "agy.mjs");
@@ -43,8 +43,10 @@ test("Gemini keeps output from a turn whose final status is a connection timeout
   const timeout = 'API error (attempt 2): request failed: Post "https://' + hostname
     + '/v1internal:streamGenerateContent?alt=sse": net/http: TLS handshake timeout';
   const outputText = "Updated the article card and verified the file.";
+  const reportSummary = "Fellow summarized the completed task.";
   const conversationId = "gemini-partial-history";
   const model = "gemini-4-hydrogen";
+  const flagship = "gemini-4-argon";
   let child;
   let connection;
   const connect = async () => {
@@ -59,6 +61,10 @@ test("Gemini keeps output from a turn whose final status is a connection timeout
     await writeFile(authFile, JSON.stringify({
       activeProfileId: "gemini",
       profiles: [{ id: "gemini", name: "Gemini probe", provider: "antigravity", sonnetModel: model }],
+    }));
+    await writeFile(join(scratch, "agy-models.json"), JSON.stringify({
+      fetchedAt: new Date().toISOString(),
+      models: [{ model: flagship, efforts: ["medium"] }, { model, efforts: ["medium"] }],
     }));
     await writeFile(cli, `
       import { appendFile, access } from "node:fs/promises";
@@ -75,8 +81,20 @@ test("Gemini keeps output from a turn whose final status is a connection timeout
       emit("init", {});
       for await (const line of createInterface({ input: process.stdin })) {
         const prompt = JSON.parse(line).message.content[0].text;
-        const scenario = /scenario-([a-z]+)/.exec(prompt)?.[1];
+        const isReport = prompt.includes("以下是刚产生状态更新的后台工单");
+        const scenario = isReport
+          ? (prompt.includes("工单「Model summary task」") ? "report-success" : "report-quota")
+          : /scenario-([a-z]+)/.exec(prompt)?.[1];
         await appendFile(${JSON.stringify(requestsFile)}, JSON.stringify(scenario) + "\\n");
+        if (isReport) {
+          if (scenario === "report-success") {
+            step(1, "agent_response", "DONE", { text_delta: ${JSON.stringify(reportSummary)} });
+            emit("result", { status: "SUCCESS", response: ${JSON.stringify(reportSummary)} });
+          } else {
+            emit("result", { status: "ERROR", finished_reason: "error", error: "Individual quota reached." });
+          }
+          continue;
+        }
         if (scenario === "hold") {
           step(1, "tool", "ACTIVE", { tool_name: "write_to_file", tool_info: {} });
           await setTimeout(15_000);
@@ -232,10 +250,12 @@ test("Gemini keeps output from a turn whose final status is a connection timeout
     }, body: JSON.stringify(body) });
     const startIndex = connection.events.length;
     const holding = await (await post(ticketUrl, { goal: "scenario-hold", writeScope: ["article.html"] })).json();
+    const heldTicket = JSON.parse(await readFile(join(scratch, "tickets", `${holding.ticketId}.json`), "utf8"));
+    assert.equal(heldTicket.execution.model, model, "implicit dispatch uses the currently available economical model");
     const heldRequest = `wrk_init_${holding.ticketId}_1`;
     await waitForMessage(connection.events, event => event.userMessageId === heldRequest
       && event.type === "server_tool_use", startIndex);
-    const waiting = await (await post(ticketUrl, { goal: "scenario-success", writeScope: ["article.html"] })).json();
+    const waiting = await (await post(ticketUrl, { goal: "scenario-success", model: flagship, writeScope: ["article.html"] })).json();
     assert.equal(waiting.status, "queued");
     const stopped = await (await post(`${ticketUrl}/${holding.ticketId}/stop`, {})).json();
     assert.equal(stopped.status, "stopped");
@@ -244,6 +264,34 @@ test("Gemini keeps output from a turn whose final status is a connection timeout
     const next = await waitForMessage(connection.events, event => event.type === "request_started"
       && event.conversationId === waiting.workerConversationId, startIndex);
     assert.ok(connection.events.indexOf(terminal) < connection.events.indexOf(next));
+
+    const isReportStart = event => event.type === "request_started"
+      && event.conversationId === "strategist" && event.userMessageId.startsWith("report_");
+    const reportStart = await waitForMessage(connection.events, isReportStart, startIndex);
+    const reportEvent = (start, type) => event => event.type === type && event.userMessageId === start.userMessageId;
+    const fallback = await waitForMessage(connection.events, reportEvent(reportStart, "assistant"), startIndex);
+    const fallbackText = fallback.message.content[0].text;
+    assert.match(fallbackText, /「scenario-hold」已停止/);
+    assert.match(fallbackText, /「scenario-success」已完成/);
+    assert.ok(fallbackText.includes(outputText));
+    await waitForMessage(connection.events, reportEvent(reportStart, "done"), startIndex);
+    assert.ok(!connection.events.some(reportEvent(reportStart, "error")));
+    const strategistHistoryUrl = `http://127.0.0.1:${port}/api/history/strategist?token=${token}`;
+    const strategistHistory = await (await fetch(strategistHistoryUrl)).json();
+    assert.equal(strategistHistory.messages.find(message => message.requestId === reportStart.userMessageId)?.text, fallbackText);
+    const ticketOnDisk = JSON.parse(await readFile(join(scratch, "tickets", `${waiting.ticketId}.json`), "utf8"));
+    assert.equal(ticketOnDisk.status, "completed");
+    assert.equal(ticketOnDisk.execution.model, flagship, "an explicitly selected model overrides the dispatch default");
+    assert.equal(ticketOnDisk.pendingReport, undefined);
+    assert.ok(ticketOnDisk.reportedAt);
+
+    const nextReportIndex = connection.events.length;
+    await post(ticketUrl, { title: "Model summary task", goal: "scenario-success", writeScope: ["article.html"] });
+    const successfulStart = await waitForMessage(connection.events, isReportStart, nextReportIndex);
+    const successfulReport = await waitForMessage(connection.events, reportEvent(successfulStart, "assistant"), nextReportIndex);
+    assert.equal(successfulReport.message.content[0].text, reportSummary);
+    await waitForMessage(connection.events, reportEvent(successfulStart, "done"), nextReportIndex);
+    assert.equal(connection.events.filter(isReportStart).length, 2, "the quota-limited batch must not be retried");
   } finally {
     connection?.ws.close();
     if (child && child.exitCode == null) {
